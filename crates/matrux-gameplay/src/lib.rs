@@ -14,6 +14,10 @@ mod lock_delay;
 
 pub use lock_delay::{LockDelayConfig, LockDelayConfigError, LockDelayTimer};
 
+mod active_piece_lock;
+
+pub use active_piece_lock::{ActivePieceLockError, ActivePieceLockState, LockDelayUpdate};
+
 /// Errors that can occur when placing a piece.
 #[derive(Debug)]
 pub enum PlacementError {

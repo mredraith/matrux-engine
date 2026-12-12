@@ -123,6 +123,53 @@ impl RectangularBoard {
             && (position.y as usize) < self.size.height
     }
 
+    /// Clears every completely occupied row.
+    ///
+    /// Returns the indices of cleared rows in ascending order.
+    /// Rows above cleared rows shift downward, and new empty rows
+    /// are created at the top of the board.
+    pub fn clear_full_rows(&mut self) -> Vec<usize> {
+        let width = self.size.width;
+        let height = self.size.height;
+
+        let cleared_rows: Vec<usize> = (0..height)
+            .filter(|&y| {
+                let start = y * width;
+                let end = start + width;
+
+                self.cells[start..end].iter().all(Cell::is_occupied)
+            })
+            .collect();
+
+        if cleared_rows.is_empty() {
+            return cleared_rows;
+        }
+
+        let mut new_cells = vec![Cell::default(); self.cells.len()];
+        let mut destination_y = height;
+
+        for source_y in (0..height).rev() {
+            if cleared_rows.binary_search(&source_y).is_ok() {
+                continue;
+            }
+
+            destination_y -= 1;
+
+            let source_start = source_y * width;
+            let destination_start = destination_y * width;
+
+            let source_end = source_start + width;
+            let destination_end = destination_start + width;
+
+            new_cells[destination_start..destination_end]
+                .copy_from_slice(&self.cells[source_start..source_end]);
+        }
+
+        self.cells = new_cells;
+
+        cleared_rows
+    }
+
     /// Returns the cell at a position.
     pub fn cell(&self, position: Position) -> Result<&Cell, BoardError> {
         let index = self.index_of(position)?;
@@ -244,5 +291,88 @@ mod tests {
 
         assert!(board.is_occupied(Position::new(2, 3)).unwrap());
         assert!(!board.is_occupied(Position::new(3, 3)).unwrap());
+    }
+
+    #[test]
+    fn clears_a_single_full_row() {
+        let mut board = test_board();
+
+        for x in 0..10 {
+            board.occupy(Position::new(x, 19)).unwrap();
+        }
+
+        let cleared = board.clear_full_rows();
+
+        assert_eq!(cleared, vec![19]);
+
+        for x in 0..10 {
+            assert!(!board.is_occupied(Position::new(x, 19)).unwrap());
+        }
+    }
+
+    #[test]
+    fn detects_and_clears_multiple_full_rows() {
+        let mut board = test_board();
+
+        for x in 0..10 {
+            board.occupy(Position::new(x, 17)).unwrap();
+            board.occupy(Position::new(x, 19)).unwrap();
+        }
+
+        let cleared = board.clear_full_rows();
+
+        assert_eq!(cleared, vec![17, 19]);
+    }
+
+    #[test]
+    fn shifts_rows_down_after_clearing() {
+        let mut board = test_board();
+
+        board.occupy(Position::new(3, 16)).unwrap();
+
+        for x in 0..10 {
+            board.occupy(Position::new(x, 19)).unwrap();
+        }
+
+        let cleared = board.clear_full_rows();
+
+        assert_eq!(cleared, vec![19]);
+        assert!(board.is_occupied(Position::new(3, 17)).unwrap());
+        assert!(!board.is_occupied(Position::new(3, 16)).unwrap());
+    }
+
+    #[test]
+    fn preserves_board_when_no_rows_are_full() {
+        let mut board = test_board();
+
+        board.occupy(Position::new(3, 16)).unwrap();
+        board.occupy(Position::new(5, 18)).unwrap();
+
+        let cleared = board.clear_full_rows();
+
+        assert!(cleared.is_empty());
+        assert!(board.is_occupied(Position::new(3, 16)).unwrap());
+        assert!(board.is_occupied(Position::new(5, 18)).unwrap());
+    }
+
+    #[test]
+    fn clears_every_row_when_entire_board_is_full() {
+        let mut board = test_board();
+
+        for y in 0..20 {
+            for x in 0..10 {
+                board.occupy(Position::new(x, y)).unwrap();
+            }
+        }
+
+        let cleared = board.clear_full_rows();
+
+        assert_eq!(cleared, (0..20).collect::<Vec<usize>>());
+
+        for y in 0..20 {
+            for x in 0..10 {
+                assert!(!board.is_occupied(Position::new(x, y)).unwrap());
+            }
+        }
     }
 }

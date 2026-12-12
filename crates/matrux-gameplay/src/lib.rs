@@ -26,6 +26,12 @@ pub use scoring::{LineClear, ScoreBreakdown, ScoreState, ScoringConfig, ScoringE
 mod gameplay_outcome;
 pub use gameplay_outcome::{DropDistances, GameplayOutcome, GameplayOutcomeError};
 
+mod game_session;
+pub use game_session::{
+    GameSession, GameSessionConfig, GameSessionConfigError, GameSessionSpawnError,
+    GameSessionStatus,
+};
+
 /// Errors that can occur when placing a piece.
 #[derive(Debug)]
 pub enum PlacementError {

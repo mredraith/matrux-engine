@@ -36,6 +36,11 @@ pub use game_session::{
 mod piece_queue;
 pub use piece_queue::PieceQueue;
 
+mod piece_generator;
+pub use piece_generator::{
+    PieceGenerationStrategy, PieceGenerator, SeededRng, SevenBag, SevenBagError,
+};
+
 /// Errors that can occur when placing a piece.
 #[derive(Debug)]
 pub enum PlacementError {

@@ -4,6 +4,10 @@ use matrux_pieces::{
 };
 use matrux_spatial::{BoardError, Position, RectangularBoard};
 
+mod gravity;
+
+pub use gravity::{GravityConfig, GravityConfigError, GravityTimer};
+
 /// Errors that can occur when placing a piece.
 #[derive(Debug)]
 pub enum PlacementError {

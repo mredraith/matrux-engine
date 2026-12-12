@@ -23,6 +23,9 @@ pub use active_piece_lock::{
 mod scoring;
 pub use scoring::{LineClear, ScoreBreakdown, ScoreState, ScoringConfig, ScoringEvent};
 
+mod gameplay_outcome;
+pub use gameplay_outcome::{DropDistances, GameplayOutcome, GameplayOutcomeError};
+
 /// Errors that can occur when placing a piece.
 #[derive(Debug)]
 pub enum PlacementError {

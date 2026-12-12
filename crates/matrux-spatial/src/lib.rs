@@ -1,4 +1,3 @@
-
 // Matrux Engine - Spatial Foundation
 //
 // This module provides the initial rectangular board implementation.
@@ -64,10 +63,7 @@ impl Cell {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoardError {
     ZeroDimension,
-    OutOfBounds {
-        position: Position,
-        size: BoardSize,
-    },
+    OutOfBounds { position: Position, size: BoardSize },
 }
 
 impl std::fmt::Display for BoardError {
@@ -235,15 +231,9 @@ mod tests {
 
     #[test]
     fn rejects_zero_sized_boards() {
-        assert_eq!(
-            BoardSize::new(0, 20),
-            Err(BoardError::ZeroDimension)
-        );
+        assert_eq!(BoardSize::new(0, 20), Err(BoardError::ZeroDimension));
 
-        assert_eq!(
-            BoardSize::new(10, 0),
-            Err(BoardError::ZeroDimension)
-        );
+        assert_eq!(BoardSize::new(10, 0), Err(BoardError::ZeroDimension));
     }
 
     #[test]

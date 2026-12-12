@@ -1,9 +1,6 @@
 use matrux_gameplay::ActivePiece;
 use matrux_pieces::{
-    PieceShape,
-    RotationDirection,
-    RotationPivot,
-    RotationSystem,
+    PieceOrientation, PieceShape, RotationDirection, RotationPivot, RotationSystem,
 };
 use matrux_spatial::{BoardSize, Position, RectangularBoard};
 
@@ -28,17 +25,10 @@ fn create_pivot() -> RotationPivot {
 #[test]
 fn rotates_active_piece_clockwise() {
     let board = create_board();
-    let mut piece = ActivePiece::new(
-        create_l_shape(),
-        Position::new(2, 2),
-    );
+    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
 
     let rotated = piece
-        .try_rotate(
-            &board,
-            create_pivot(),
-            RotationDirection::Clockwise,
-        )
+        .try_rotate(&board, create_pivot(), RotationDirection::Clockwise)
         .unwrap();
 
     assert!(rotated);
@@ -60,17 +50,10 @@ fn rejects_rotation_when_destination_is_occupied() {
     board.occupy(Position::new(3, 2)).unwrap();
 
     let original_shape = create_l_shape();
-    let mut piece = ActivePiece::new(
-        original_shape.clone(),
-        Position::new(2, 2),
-    );
+    let mut piece = ActivePiece::new(original_shape.clone(), Position::new(2, 2));
 
     let rotated = piece
-        .try_rotate(
-            &board,
-            create_pivot(),
-            RotationDirection::Clockwise,
-        )
+        .try_rotate(&board, create_pivot(), RotationDirection::Clockwise)
         .unwrap();
 
     assert!(!rotated);
@@ -83,18 +66,11 @@ fn four_clockwise_rotations_restore_original_shape() {
     let board = create_board();
     let original_shape = create_l_shape();
 
-    let mut piece = ActivePiece::new(
-        original_shape.clone(),
-        Position::new(2, 2),
-    );
+    let mut piece = ActivePiece::new(original_shape.clone(), Position::new(2, 2));
 
     for _ in 0..4 {
         let rotated = piece
-            .try_rotate(
-                &board,
-                create_pivot(),
-                RotationDirection::Clockwise,
-            )
+            .try_rotate(&board, create_pivot(), RotationDirection::Clockwise)
             .unwrap();
 
         assert!(rotated);
@@ -110,23 +86,12 @@ fn uses_wall_kick_when_basic_rotation_is_blocked() {
     // Blocks the piece's destination at its original position.
     board.occupy(Position::new(3, 2)).unwrap();
 
-    let mut piece = ActivePiece::new(
-        create_l_shape(),
-        Position::new(2, 2),
-    );
+    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
 
-    let system = RotationSystem::new(
-        create_pivot(),
-        vec![Position::new(-1, 0)],
-        vec![],
-    );
+    let system = RotationSystem::new(create_pivot(), vec![Position::new(-1, 0)], vec![]);
 
     let rotated = piece
-        .try_rotate_with_system(
-            &board,
-            &system,
-            RotationDirection::Clockwise,
-        )
+        .try_rotate_with_system(&board, &system, RotationDirection::Clockwise)
         .unwrap();
 
     assert!(rotated);
@@ -139,26 +104,16 @@ fn tries_wall_kicks_in_configured_order() {
 
     board.occupy(Position::new(3, 2)).unwrap();
 
-    let mut piece = ActivePiece::new(
-        create_l_shape(),
-        Position::new(2, 2),
-    );
+    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
 
     let system = RotationSystem::new(
         create_pivot(),
-        vec![
-            Position::new(-1, 0),
-            Position::new(1, 0),
-        ],
+        vec![Position::new(-1, 0), Position::new(1, 0)],
         vec![],
     );
 
     let rotated = piece
-        .try_rotate_with_system(
-            &board,
-            &system,
-            RotationDirection::Clockwise,
-        )
+        .try_rotate_with_system(&board, &system, RotationDirection::Clockwise)
         .unwrap();
 
     assert!(rotated);
@@ -177,29 +132,67 @@ fn failed_wall_kicks_leave_piece_unchanged() {
     board.occupy(Position::new(4, 2)).unwrap();
 
     let original_shape = create_l_shape();
-    let mut piece = ActivePiece::new(
-        original_shape.clone(),
-        Position::new(2, 2),
-    );
+    let mut piece = ActivePiece::new(original_shape.clone(), Position::new(2, 2));
 
     let system = RotationSystem::new(
         create_pivot(),
-        vec![
-            Position::new(-1, 0),
-            Position::new(1, 0),
-        ],
+        vec![Position::new(-1, 0), Position::new(1, 0)],
         vec![],
     );
 
     let rotated = piece
-        .try_rotate_with_system(
-            &board,
-            &system,
-            RotationDirection::Clockwise,
-        )
+        .try_rotate_with_system(&board, &system, RotationDirection::Clockwise)
         .unwrap();
 
     assert!(!rotated);
     assert_eq!(piece.shape(), &original_shape);
     assert_eq!(*piece.position(), Position::new(2, 2));
+}
+
+#[test]
+fn successful_rotation_updates_orientation() {
+    let board = create_board();
+    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
+
+    assert_eq!(piece.orientation(), PieceOrientation::Orientation0);
+
+    let rotated = piece
+        .try_rotate(&board, create_pivot(), RotationDirection::Clockwise)
+        .unwrap();
+
+    assert!(rotated);
+    assert_eq!(piece.orientation(), PieceOrientation::Orientation90);
+}
+
+#[test]
+fn failed_rotation_preserves_orientation() {
+    let mut board = create_board();
+    board.occupy(Position::new(3, 2)).unwrap();
+
+    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
+
+    let original_orientation = piece.orientation();
+
+    let rotated = piece
+        .try_rotate(&board, create_pivot(), RotationDirection::Clockwise)
+        .unwrap();
+
+    assert!(!rotated);
+    assert_eq!(piece.orientation(), original_orientation);
+}
+
+#[test]
+fn four_successful_rotations_restore_orientation() {
+    let board = create_board();
+    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
+
+    for _ in 0..4 {
+        let rotated = piece
+            .try_rotate(&board, create_pivot(), RotationDirection::Clockwise)
+            .unwrap();
+
+        assert!(rotated);
+    }
+
+    assert_eq!(piece.orientation(), PieceOrientation::Orientation0);
 }

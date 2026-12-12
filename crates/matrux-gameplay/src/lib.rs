@@ -1,9 +1,5 @@
 use matrux_pieces::{
-    PieceShape,
-    RotationDirection,
-    RotationError,
-    RotationPivot,
-    RotationSystem,
+    PieceOrientation, PieceShape, RotationDirection, RotationError, RotationPivot, RotationSystem,
 };
 use matrux_spatial::{BoardError, Position, RectangularBoard};
 
@@ -27,12 +23,18 @@ impl std::fmt::Display for PlacementError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::OutOfBounds(position) => {
-                write!(f, "Piece cell is outside the board at ({}, {})",
-                    position.x, position.y)
+                write!(
+                    f,
+                    "Piece cell is outside the board at ({}, {})",
+                    position.x, position.y
+                )
             }
             Self::Occupied(position) => {
-                write!(f, "Piece cell overlaps an occupied cell at ({}, {})",
-                    position.x, position.y)
+                write!(
+                    f,
+                    "Piece cell overlaps an occupied cell at ({}, {})",
+                    position.x, position.y
+                )
             }
             Self::CoordinateOverflow => {
                 write!(f, "Piece position exceeds coordinate limits")
@@ -51,19 +53,18 @@ impl From<BoardError> for PlacementError {
 }
 
 /// Converts a piece's local cell coordinates into board coordinates.
-fn board_positions(
-    shape: &PieceShape,
-    origin: Position,
-) -> Result<Vec<Position>, PlacementError> {
+fn board_positions(shape: &PieceShape, origin: Position) -> Result<Vec<Position>, PlacementError> {
     shape
         .cells()
         .iter()
         .map(|cell| {
-            let x = origin.x
+            let x = origin
+                .x
                 .checked_add(cell.x)
                 .ok_or(PlacementError::CoordinateOverflow)?;
 
-            let y = origin.y
+            let y = origin
+                .y
                 .checked_add(cell.y)
                 .ok_or(PlacementError::CoordinateOverflow)?;
 
@@ -118,6 +119,7 @@ pub fn place_piece(
 pub struct ActivePiece {
     shape: PieceShape,
     origin: Position,
+    orientation: PieceOrientation,
 }
 
 impl ActivePiece {
@@ -125,7 +127,11 @@ impl ActivePiece {
     ///
     /// This does not modify the board or validate the initial position.
     pub fn new(shape: PieceShape, origin: Position) -> Self {
-        Self { shape, origin }
+        Self {
+            shape,
+            origin,
+            orientation: PieceOrientation::Orientation0,
+        }
     }
 
     /// Returns the piece's shape.
@@ -148,11 +154,15 @@ impl ActivePiece {
         dx: i32,
         dy: i32,
     ) -> Result<(), PlacementError> {
-        let x = self.origin.x
+        let x = self
+            .origin
+            .x
             .checked_add(dx)
             .ok_or(PlacementError::CoordinateOverflow)?;
 
-        let y = self.origin.y
+        let y = self
+            .origin
+            .y
             .checked_add(dy)
             .ok_or(PlacementError::CoordinateOverflow)?;
 
@@ -165,51 +175,59 @@ impl ActivePiece {
         Ok(())
     }
 
-pub fn try_rotate(
-    &mut self,
-    board: &RectangularBoard,
-    pivot: RotationPivot,
-    direction: RotationDirection,
-) -> Result<bool, RotationError> {
-    let system = RotationSystem::new(pivot, Vec::new(), Vec::new());
+    pub fn try_rotate(
+        &mut self,
+        board: &RectangularBoard,
+        pivot: RotationPivot,
+        direction: RotationDirection,
+    ) -> Result<bool, RotationError> {
+        let rotated_shape = self.shape.rotated(pivot, direction)?;
 
-    self.try_rotate_with_system(board, &system, direction)
-}
-
-pub fn try_rotate_with_system(
-    &mut self,
-    board: &RectangularBoard,
-    system: &RotationSystem,
-    direction: RotationDirection,
-) -> Result<bool, RotationError> {
-    let rotated_shape = self.shape.rotated(system.pivot(), direction)?;
-
-    // Always try the original position first.
-    // Then try each configured kick in order.
-    let zero_offset = Position::new(0, 0);
-
-    for offset in std::iter::once(zero_offset)
-        .chain(system.kicks(direction).iter().copied())
-    {
-        let Some(x) = self.origin.x.checked_add(offset.x) else {
-            continue;
-        };
-
-        let Some(y) = self.origin.y.checked_add(offset.y) else {
-            continue;
-        };
-
-        let candidate_origin = Position::new(x, y);
-
-        if can_place_piece(board, &rotated_shape, candidate_origin).is_ok() {
-            self.shape = rotated_shape;
-            self.origin = candidate_origin;
-            return Ok(true);
+        if can_place_piece(board, &rotated_shape, self.origin).is_err() {
+            return Ok(false);
         }
+
+        self.shape = rotated_shape;
+        self.orientation = self.orientation.rotated(direction);
+
+        Ok(true)
     }
 
-    Ok(false)
-}
+    pub fn try_rotate_with_system(
+        &mut self,
+        board: &RectangularBoard,
+        system: &RotationSystem,
+        direction: RotationDirection,
+    ) -> Result<bool, RotationError> {
+        let rotated_shape = self.shape.rotated(system.pivot(), direction)?;
+
+        // Always try the original position first.
+        // Then try each configured kick in order.
+        let zero_offset = Position::new(0, 0);
+
+        for offset in std::iter::once(zero_offset).chain(system.kicks(direction).iter().copied()) {
+            let Some(x) = self.origin.x.checked_add(offset.x) else {
+                continue;
+            };
+
+            let Some(y) = self.origin.y.checked_add(offset.y) else {
+                continue;
+            };
+
+            let candidate_origin = Position::new(x, y);
+
+            if can_place_piece(board, &rotated_shape, candidate_origin).is_ok() {
+                self.shape = rotated_shape;
+                self.origin = candidate_origin;
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
+    }
+    pub fn orientation(&self) -> PieceOrientation {
+        self.orientation
+    }
 }
 
 #[cfg(test)]
@@ -236,11 +254,7 @@ mod tests {
         let board = make_board();
         let shape = make_square();
 
-        assert!(can_place_piece(
-            &board,
-            &shape,
-            Position::new(3, 4)
-        ).is_ok());
+        assert!(can_place_piece(&board, &shape, Position::new(3, 4)).is_ok());
     }
 
     #[test]
@@ -248,16 +262,9 @@ mod tests {
         let board = make_board();
         let shape = make_square();
 
-        let result = can_place_piece(
-            &board,
-            &shape,
-            Position::new(9, 4)
-        );
+        let result = can_place_piece(&board, &shape, Position::new(9, 4));
 
-        assert!(matches!(
-            result,
-            Err(PlacementError::OutOfBounds(_))
-        ));
+        assert!(matches!(result, Err(PlacementError::OutOfBounds(_))));
     }
 
     #[test]
@@ -267,16 +274,9 @@ mod tests {
 
         board.occupy(Position::new(4, 5)).unwrap();
 
-        let result = can_place_piece(
-            &board,
-            &shape,
-            Position::new(3, 4)
-        );
+        let result = can_place_piece(&board, &shape, Position::new(3, 4));
 
-        assert!(matches!(
-            result,
-            Err(PlacementError::Occupied(_))
-        ));
+        assert!(matches!(result, Err(PlacementError::Occupied(_))));
     }
 
     #[test]
@@ -284,11 +284,7 @@ mod tests {
         let mut board = make_board();
         let shape = make_square();
 
-        place_piece(
-            &mut board,
-            &shape,
-            Position::new(3, 4)
-        ).unwrap();
+        place_piece(&mut board, &shape, Position::new(3, 4)).unwrap();
 
         assert!(board.is_occupied(Position::new(3, 4)).unwrap());
         assert!(board.is_occupied(Position::new(4, 4)).unwrap());
@@ -303,11 +299,7 @@ mod tests {
 
         board.occupy(Position::new(4, 5)).unwrap();
 
-        let result = place_piece(
-            &mut board,
-            &shape,
-            Position::new(3, 4)
-        );
+        let result = place_piece(&mut board, &shape, Position::new(3, 4));
 
         assert!(result.is_err());
 
@@ -324,17 +316,9 @@ mod tests {
     fn supports_negative_local_coordinates() {
         let mut board = make_board();
 
-        let shape = PieceShape::new(vec![
-            Position::new(-1, 0),
-            Position::new(0, 0),
-        ])
-        .unwrap();
+        let shape = PieceShape::new(vec![Position::new(-1, 0), Position::new(0, 0)]).unwrap();
 
-        place_piece(
-            &mut board,
-            &shape,
-            Position::new(5, 5)
-        ).unwrap();
+        place_piece(&mut board, &shape, Position::new(5, 5)).unwrap();
 
         assert!(board.is_occupied(Position::new(4, 5)).unwrap());
         assert!(board.is_occupied(Position::new(5, 5)).unwrap());
@@ -344,20 +328,10 @@ mod tests {
     fn detects_coordinate_overflow() {
         let board = make_board();
 
-        let shape = PieceShape::new(vec![
-            Position::new(1, 0),
-        ])
-        .unwrap();
+        let shape = PieceShape::new(vec![Position::new(1, 0)]).unwrap();
 
-        let result = can_place_piece(
-            &board,
-            &shape,
-            Position::new(i32::MAX, 0)
-        );
+        let result = can_place_piece(&board, &shape, Position::new(i32::MAX, 0));
 
-        assert!(matches!(
-            result,
-            Err(PlacementError::CoordinateOverflow)
-        ));
+        assert!(matches!(result, Err(PlacementError::CoordinateOverflow)));
     }
 }

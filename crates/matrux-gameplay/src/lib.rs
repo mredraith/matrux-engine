@@ -20,6 +20,9 @@ pub use active_piece_lock::{
     ActivePieceLockError, ActivePieceLockState, LockDelayUpdate, PieceLockResult,
 };
 
+mod scoring;
+pub use scoring::{LineClear, ScoreBreakdown, ScoreState, ScoringConfig, ScoringEvent};
+
 /// Errors that can occur when placing a piece.
 #[derive(Debug)]
 pub enum PlacementError {

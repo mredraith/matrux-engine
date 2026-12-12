@@ -1,6 +1,6 @@
 use matrux_pieces::{
-    PieceOrientation, PieceShape, RotationDirection, RotationError, RotationPivot, RotationSystem,
-    RotationTransition,
+    PieceDefinition, PieceOrientation, PieceShape, RotationDirection, RotationError, RotationPivot,
+    RotationSystem, RotationTransition,
 };
 use matrux_spatial::{BoardError, Position, RectangularBoard};
 
@@ -53,6 +53,25 @@ impl From<BoardError> for PlacementError {
     }
 }
 
+/// Errors that can occur when spawning an active piece.
+#[derive(Debug)]
+pub enum SpawnError {
+    /// The piece cannot occupy its requested spawn position.
+    InvalidSpawnPosition(PlacementError),
+}
+
+impl std::fmt::Display for SpawnError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidSpawnPosition(error) => {
+                write!(f, "Unable to spawn piece: {error}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SpawnError {}
+
 /// Converts a piece's local cell coordinates into board coordinates.
 fn board_positions(shape: &PieceShape, origin: Position) -> Result<Vec<Position>, PlacementError> {
     shape
@@ -93,6 +112,20 @@ pub fn can_place_piece(
     }
 
     Ok(())
+}
+
+/// Creates an active piece at the requested spawn position.
+///
+/// The board is not modified. Spawning fails if any piece cell
+/// is outside the board or overlaps an occupied cell.
+pub fn spawn_piece(
+    board: &RectangularBoard,
+    definition: &PieceDefinition,
+    origin: Position,
+) -> Result<ActivePiece, SpawnError> {
+    can_place_piece(board, definition.shape(), origin).map_err(SpawnError::InvalidSpawnPosition)?;
+
+    Ok(ActivePiece::new(definition.shape().clone(), origin))
 }
 
 /// Places a piece on the board if every cell is valid.
@@ -342,5 +375,107 @@ mod tests {
         let result = can_place_piece(&board, &shape, Position::new(i32::MAX, 0));
 
         assert!(matches!(result, Err(PlacementError::CoordinateOverflow)));
+    }
+
+    fn make_piece_definition() -> PieceDefinition {
+        PieceDefinition::new(
+            "test_piece".to_string(),
+            "Test Piece".to_string(),
+            make_square(),
+        )
+    }
+
+    #[test]
+    fn spawns_piece_at_valid_position() {
+        let board = make_board();
+        let definition = make_piece_definition();
+
+        let piece = spawn_piece(&board, &definition, Position::new(3, 4)).unwrap();
+
+        assert_eq!(*piece.position(), Position::new(3, 4));
+        assert_eq!(piece.shape().cell_count(), 4);
+        assert_eq!(piece.orientation(), PieceOrientation::Orientation0);
+    }
+
+    #[test]
+    fn spawned_piece_does_not_occupy_board_cells() {
+        let board = make_board();
+        let definition = make_piece_definition();
+
+        spawn_piece(&board, &definition, Position::new(3, 4)).unwrap();
+
+        assert!(!board.is_occupied(Position::new(3, 4)).unwrap());
+        assert!(!board.is_occupied(Position::new(4, 4)).unwrap());
+        assert!(!board.is_occupied(Position::new(3, 5)).unwrap());
+        assert!(!board.is_occupied(Position::new(4, 5)).unwrap());
+    }
+
+    #[test]
+    fn rejects_spawn_when_piece_overlaps_occupied_cell() {
+        let mut board = make_board();
+        let definition = make_piece_definition();
+
+        board.occupy(Position::new(4, 5)).unwrap();
+
+        let result = spawn_piece(&board, &definition, Position::new(3, 4));
+
+        assert!(matches!(
+            result,
+            Err(SpawnError::InvalidSpawnPosition(PlacementError::Occupied(
+                _
+            )))
+        ));
+    }
+
+    #[test]
+    fn rejects_spawn_outside_board() {
+        let board = make_board();
+        let definition = make_piece_definition();
+
+        let result = spawn_piece(&board, &definition, Position::new(9, 4));
+
+        assert!(matches!(
+            result,
+            Err(SpawnError::InvalidSpawnPosition(
+                PlacementError::OutOfBounds(_)
+            ))
+        ));
+    }
+
+    #[test]
+    fn rejects_spawn_with_coordinate_overflow() {
+        let board = make_board();
+
+        let definition = PieceDefinition::new(
+            "overflow_piece".to_string(),
+            "Overflow Piece".to_string(),
+            PieceShape::new(vec![Position::new(1, 0)]).unwrap(),
+        );
+
+        let result = spawn_piece(&board, &definition, Position::new(i32::MAX, 0));
+
+        assert!(matches!(
+            result,
+            Err(SpawnError::InvalidSpawnPosition(
+                PlacementError::CoordinateOverflow
+            ))
+        ));
+    }
+
+    #[test]
+    fn failed_spawn_does_not_modify_board() {
+        let mut board = make_board();
+        let definition = make_piece_definition();
+
+        board.occupy(Position::new(4, 5)).unwrap();
+
+        let result = spawn_piece(&board, &definition, Position::new(3, 4));
+
+        assert!(result.is_err());
+
+        assert!(!board.is_occupied(Position::new(3, 4)).unwrap());
+        assert!(!board.is_occupied(Position::new(4, 4)).unwrap());
+        assert!(!board.is_occupied(Position::new(3, 5)).unwrap());
+        assert!(board.is_occupied(Position::new(4, 5)).unwrap());
     }
 }

@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/matrux-core",
+    "crates/matrux-spatial",
+    "crates/matrux-pieces",
+    "crates/matrux-gameplay",
+    "crates/matrux-events",
+    "crates/matrux-config",
+    "applications/matrux-game",
+]

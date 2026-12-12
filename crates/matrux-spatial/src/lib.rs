@@ -1,0 +1,258 @@
+
+// Matrux Engine - Spatial Foundation
+//
+// This module provides the initial rectangular board implementation.
+// It deliberately contains no gameplay, rendering, or piece-specific logic.
+
+/// A position in a two-dimensional rectangular coordinate system.
+///
+/// The origin (0, 0) is the top-left corner.
+/// X increases to the right; Y increases downward.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Position {
+    pub x: i32,
+    pub y: i32,
+}
+
+impl Position {
+    pub const fn new(x: i32, y: i32) -> Self {
+        Self { x, y }
+    }
+}
+
+/// The dimensions of a rectangular board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BoardSize {
+    width: usize,
+    height: usize,
+}
+
+impl BoardSize {
+    /// Creates a board size.
+    ///
+    /// Both dimensions must be greater than zero.
+    pub fn new(width: usize, height: usize) -> Result<Self, BoardError> {
+        if width == 0 || height == 0 {
+            return Err(BoardError::ZeroDimension);
+        }
+
+        Ok(Self { width, height })
+    }
+
+    pub const fn width(&self) -> usize {
+        self.width
+    }
+
+    pub const fn height(&self) -> usize {
+        self.height
+    }
+}
+
+/// Represents the state of one board cell.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cell {
+    occupied: bool,
+}
+
+impl Cell {
+    pub const fn is_occupied(&self) -> bool {
+        self.occupied
+    }
+}
+
+/// Errors that can occur when creating or accessing a board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoardError {
+    ZeroDimension,
+    OutOfBounds {
+        position: Position,
+        size: BoardSize,
+    },
+}
+
+impl std::fmt::Display for BoardError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BoardError::ZeroDimension => {
+                write!(f, "Board dimensions must be greater than zero")
+            }
+            BoardError::OutOfBounds { position, size } => {
+                write!(
+                    f,
+                    "Position ({}, {}) is outside the board ({} x {})",
+                    position.x,
+                    position.y,
+                    size.width(),
+                    size.height()
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for BoardError {}
+
+/// A rectangular board containing individually addressable cells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RectangularBoard {
+    size: BoardSize,
+    cells: Vec<Cell>,
+}
+
+impl RectangularBoard {
+    /// Creates an empty rectangular board.
+    pub fn new(size: BoardSize) -> Self {
+        let cell_count = size.width * size.height;
+
+        Self {
+            size,
+            cells: vec![Cell::default(); cell_count],
+        }
+    }
+
+    pub const fn size(&self) -> BoardSize {
+        self.size
+    }
+
+    /// Returns the total number of cells.
+    pub fn cell_count(&self) -> usize {
+        self.cells.len()
+    }
+
+    /// Returns whether a position is inside the board.
+    pub fn contains(&self, position: Position) -> bool {
+        position.x >= 0
+            && position.y >= 0
+            && (position.x as usize) < self.size.width
+            && (position.y as usize) < self.size.height
+    }
+
+    /// Returns the cell at a position.
+    pub fn cell(&self, position: Position) -> Result<&Cell, BoardError> {
+        let index = self.index_of(position)?;
+        Ok(&self.cells[index])
+    }
+
+    /// Returns whether a position is occupied.
+    pub fn is_occupied(&self, position: Position) -> Result<bool, BoardError> {
+        Ok(self.cell(position)?.is_occupied())
+    }
+
+    /// Marks a cell as occupied.
+    pub fn occupy(&mut self, position: Position) -> Result<(), BoardError> {
+        let index = self.index_of(position)?;
+        self.cells[index].occupied = true;
+        Ok(())
+    }
+
+    /// Marks a cell as empty.
+    pub fn clear_cell(&mut self, position: Position) -> Result<(), BoardError> {
+        let index = self.index_of(position)?;
+        self.cells[index].occupied = false;
+        Ok(())
+    }
+
+    /// Converts a valid position into an index in the cell array.
+    fn index_of(&self, position: Position) -> Result<usize, BoardError> {
+        if !self.contains(position) {
+            return Err(BoardError::OutOfBounds {
+                position,
+                size: self.size,
+            });
+        }
+
+        Ok(position.y as usize * self.size.width + position.x as usize)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_board() -> RectangularBoard {
+        let size = BoardSize::new(10, 20).unwrap();
+        RectangularBoard::new(size)
+    }
+
+    #[test]
+    fn creates_board_with_correct_dimensions() {
+        let board = test_board();
+
+        assert_eq!(board.size().width(), 10);
+        assert_eq!(board.size().height(), 20);
+        assert_eq!(board.cell_count(), 200);
+    }
+
+    #[test]
+    fn new_board_cells_are_empty() {
+        let board = test_board();
+
+        assert!(!board.is_occupied(Position::new(0, 0)).unwrap());
+        assert!(!board.is_occupied(Position::new(9, 19)).unwrap());
+    }
+
+    #[test]
+    fn can_occupy_a_cell() {
+        let mut board = test_board();
+        let position = Position::new(4, 7);
+
+        board.occupy(position).unwrap();
+
+        assert!(board.is_occupied(position).unwrap());
+    }
+
+    #[test]
+    fn can_clear_an_occupied_cell() {
+        let mut board = test_board();
+        let position = Position::new(4, 7);
+
+        board.occupy(position).unwrap();
+        board.clear_cell(position).unwrap();
+
+        assert!(!board.is_occupied(position).unwrap());
+    }
+
+    #[test]
+    fn detects_positions_inside_and_outside_board() {
+        let board = test_board();
+
+        assert!(board.contains(Position::new(0, 0)));
+        assert!(board.contains(Position::new(9, 19)));
+
+        assert!(!board.contains(Position::new(-1, 0)));
+        assert!(!board.contains(Position::new(0, -1)));
+        assert!(!board.contains(Position::new(10, 0)));
+        assert!(!board.contains(Position::new(0, 20)));
+    }
+
+    #[test]
+    fn rejects_out_of_bounds_access() {
+        let board = test_board();
+
+        assert!(board.is_occupied(Position::new(-1, 0)).is_err());
+        assert!(board.is_occupied(Position::new(10, 0)).is_err());
+    }
+
+    #[test]
+    fn rejects_zero_sized_boards() {
+        assert_eq!(
+            BoardSize::new(0, 20),
+            Err(BoardError::ZeroDimension)
+        );
+
+        assert_eq!(
+            BoardSize::new(10, 0),
+            Err(BoardError::ZeroDimension)
+        );
+    }
+
+    #[test]
+    fn occupying_one_cell_does_not_affect_another() {
+        let mut board = test_board();
+
+        board.occupy(Position::new(2, 3)).unwrap();
+
+        assert!(board.is_occupied(Position::new(2, 3)).unwrap());
+        assert!(!board.is_occupied(Position::new(3, 3)).unwrap());
+    }
+}

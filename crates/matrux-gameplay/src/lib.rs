@@ -1,5 +1,6 @@
 use matrux_pieces::{
     PieceOrientation, PieceShape, RotationDirection, RotationError, RotationPivot, RotationSystem,
+    RotationTransition,
 };
 use matrux_spatial::{BoardError, Position, RectangularBoard};
 
@@ -199,13 +200,18 @@ impl ActivePiece {
         system: &RotationSystem,
         direction: RotationDirection,
     ) -> Result<bool, RotationError> {
-        let rotated_shape = self.shape.rotated(system.pivot(), direction)?;
+        let transition = RotationTransition::new(self.orientation, direction);
 
-        // Always try the original position first.
-        // Then try each configured kick in order.
+        let rule = system
+            .rule(transition)
+            .ok_or(RotationError::MissingTransition(transition))?;
+
+        let rotated_shape = self.shape.rotated(rule.pivot(), direction)?;
+
+        // Always test the original position first, followed by configured kicks.
         let zero_offset = Position::new(0, 0);
 
-        for offset in std::iter::once(zero_offset).chain(system.kicks(direction).iter().copied()) {
+        for offset in std::iter::once(zero_offset).chain(rule.kicks().iter().copied()) {
             let Some(x) = self.origin.x.checked_add(offset.x) else {
                 continue;
             };
@@ -219,12 +225,15 @@ impl ActivePiece {
             if can_place_piece(board, &rotated_shape, candidate_origin).is_ok() {
                 self.shape = rotated_shape;
                 self.origin = candidate_origin;
+                self.orientation = transition.destination();
+
                 return Ok(true);
             }
         }
 
         Ok(false)
     }
+
     pub fn orientation(&self) -> PieceOrientation {
         self.orientation
     }

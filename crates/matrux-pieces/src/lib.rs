@@ -2,12 +2,11 @@ use matrux_spatial::Position;
 use std::collections::HashSet;
 
 /// The direction in which a piece rotates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RotationDirection {
     Clockwise,
     CounterClockwise,
 }
-
 /// The four quarter-turn orientations of a piece.
 ///
 /// Orientation0 represents the piece's initial orientation.
@@ -52,40 +51,94 @@ impl RotationPivot {
     }
 }
 
-/// Defines the pivot and ordered wall-kick offsets used during rotation.
-///
-/// Kick offsets are tested in the order supplied. The zero offset is
-/// always tested first, before any configured kicks.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RotationSystem {
-    pivot: RotationPivot,
-    clockwise_kicks: Vec<Position>,
-    counterclockwise_kicks: Vec<Position>,
+/// Identifies a rotation from a specific starting orientation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RotationTransition {
+    from: PieceOrientation,
+    direction: RotationDirection,
 }
 
-impl RotationSystem {
-    pub fn new(
-        pivot: RotationPivot,
-        clockwise_kicks: Vec<Position>,
-        counterclockwise_kicks: Vec<Position>,
-    ) -> Self {
+impl RotationTransition {
+    pub fn new(from: PieceOrientation, direction: RotationDirection) -> Self {
+        Self { from, direction }
+    }
+
+    pub fn from(&self) -> PieceOrientation {
+        self.from
+    }
+
+    pub fn direction(&self) -> RotationDirection {
+        self.direction
+    }
+
+    pub fn destination(&self) -> PieceOrientation {
+        self.from.rotated(self.direction)
+    }
+}
+
+/// Defines the pivot and ordered kick offsets for one transition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RotationRule {
+    transition: RotationTransition,
+    pivot: RotationPivot,
+    kicks: Vec<Position>,
+}
+
+impl RotationRule {
+    pub fn new(transition: RotationTransition, pivot: RotationPivot, kicks: Vec<Position>) -> Self {
         Self {
+            transition,
             pivot,
-            clockwise_kicks,
-            counterclockwise_kicks,
+            kicks,
         }
+    }
+
+    pub fn transition(&self) -> RotationTransition {
+        self.transition
     }
 
     pub fn pivot(&self) -> RotationPivot {
         self.pivot
     }
 
-    pub fn kicks(&self, direction: RotationDirection) -> &[Position] {
-        match direction {
-            RotationDirection::Clockwise => &self.clockwise_kicks,
-            RotationDirection::CounterClockwise => &self.counterclockwise_kicks,
-        }
+    pub fn kicks(&self) -> &[Position] {
+        &self.kicks
     }
+}
+
+/// A collection of transition-specific rotation rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RotationSystem {
+    rules: Vec<RotationRule>,
+}
+
+impl RotationSystem {
+    pub fn new(rules: Vec<RotationRule>) -> Result<Self, RotationSystemError> {
+        for (index, rule) in rules.iter().enumerate() {
+            if rules[..index]
+                .iter()
+                .any(|existing| existing.transition == rule.transition)
+            {
+                return Err(RotationSystemError::DuplicateTransition(rule.transition));
+            }
+        }
+
+        Ok(Self { rules })
+    }
+
+    pub fn rule(&self, transition: RotationTransition) -> Option<&RotationRule> {
+        self.rules.iter().find(|rule| rule.transition == transition)
+    }
+
+    pub fn rules(&self) -> &[RotationRule] {
+        &self.rules
+    }
+}
+
+/// Errors encountered while constructing a rotation system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RotationSystemError {
+    DuplicateTransition(RotationTransition),
 }
 
 /// Errors that can occur while rotating a piece.
@@ -93,6 +146,7 @@ impl RotationSystem {
 pub enum RotationError {
     CoordinateOverflow,
     InvalidGridAlignment,
+    MissingTransition(RotationTransition),
 }
 
 /// Describes the geometry of a piece using positions relative
@@ -442,52 +496,112 @@ mod tests {
 
     #[test]
     fn creates_rotation_system() {
-        let pivot = RotationPivot { x: 2, y: 2 };
+        let transition =
+            RotationTransition::new(PieceOrientation::Orientation0, RotationDirection::Clockwise);
 
-        let system = RotationSystem::new(
-            pivot,
+        let rule = RotationRule::new(
+            transition,
+            RotationPivot::new(2, 2),
             vec![Position::new(-1, 0), Position::new(1, 0)],
-            vec![Position::new(1, 0), Position::new(-1, 0)],
         );
 
-        assert_eq!(system.pivot(), pivot);
-    }
+        let system = RotationSystem::new(vec![rule.clone()]).unwrap();
 
-    #[test]
-    fn provides_clockwise_kicks_in_configured_order() {
-        let system = RotationSystem::new(
-            RotationPivot { x: 2, y: 2 },
-            vec![
-                Position::new(-1, 0),
-                Position::new(1, 0),
-                Position::new(0, -1),
-            ],
-            vec![],
-        );
-
+        assert_eq!(system.rules(), &[rule]);
         assert_eq!(
-            system.kicks(RotationDirection::Clockwise),
-            &[
-                Position::new(-1, 0),
-                Position::new(1, 0),
-                Position::new(0, -1),
-            ]
+            system.rule(transition).unwrap().pivot(),
+            RotationPivot::new(2, 2)
         );
     }
 
     #[test]
-    fn provides_counterclockwise_kicks_in_configured_order() {
-        let system = RotationSystem::new(
-            RotationPivot { x: 2, y: 2 },
-            vec![],
-            vec![Position::new(1, 0), Position::new(-1, 0)],
+    fn retrieves_kicks_in_configured_order() {
+        let transition =
+            RotationTransition::new(PieceOrientation::Orientation0, RotationDirection::Clockwise);
+
+        let kicks = vec![
+            Position::new(-1, 0),
+            Position::new(1, 0),
+            Position::new(0, -1),
+        ];
+
+        let rule = RotationRule::new(transition, RotationPivot::new(2, 2), kicks.clone());
+
+        let system = RotationSystem::new(vec![rule]).unwrap();
+
+        assert_eq!(system.rule(transition).unwrap().kicks(), kicks);
+    }
+
+    #[test]
+    fn supports_different_rules_for_different_transitions() {
+        let clockwise =
+            RotationTransition::new(PieceOrientation::Orientation0, RotationDirection::Clockwise);
+
+        let counterclockwise = RotationTransition::new(
+            PieceOrientation::Orientation0,
+            RotationDirection::CounterClockwise,
+        );
+
+        let system = RotationSystem::new(vec![
+            RotationRule::new(
+                clockwise,
+                RotationPivot::new(2, 2),
+                vec![Position::new(-1, 0)],
+            ),
+            RotationRule::new(
+                counterclockwise,
+                RotationPivot::new(1, 1),
+                vec![Position::new(1, 0)],
+            ),
+        ])
+        .unwrap();
+
+        assert_eq!(
+            system.rule(clockwise).unwrap().kicks(),
+            &[Position::new(-1, 0)]
         );
 
         assert_eq!(
-            system.kicks(RotationDirection::CounterClockwise),
-            &[Position::new(1, 0), Position::new(-1, 0),]
+            system.rule(counterclockwise).unwrap().kicks(),
+            &[Position::new(1, 0)]
+        );
+
+        assert_eq!(
+            system.rule(clockwise).unwrap().pivot(),
+            RotationPivot::new(2, 2)
+        );
+
+        assert_eq!(
+            system.rule(counterclockwise).unwrap().pivot(),
+            RotationPivot::new(1, 1)
         );
     }
+
+    #[test]
+    fn rejects_duplicate_rotation_transitions() {
+        let transition =
+            RotationTransition::new(PieceOrientation::Orientation0, RotationDirection::Clockwise);
+
+        let first = RotationRule::new(transition, RotationPivot::new(2, 2), vec![]);
+
+        let second = RotationRule::new(transition, RotationPivot::new(1, 1), vec![]);
+
+        assert_eq!(
+            RotationSystem::new(vec![first, second]),
+            Err(RotationSystemError::DuplicateTransition(transition))
+        );
+    }
+
+    #[test]
+    fn returns_none_for_unconfigured_transition() {
+        let system = RotationSystem::new(vec![]).unwrap();
+
+        let transition =
+            RotationTransition::new(PieceOrientation::Orientation0, RotationDirection::Clockwise);
+
+        assert!(system.rule(transition).is_none());
+    }
+
     #[test]
     fn clockwise_rotation_advances_orientation() {
         let orientation = PieceOrientation::Orientation0;

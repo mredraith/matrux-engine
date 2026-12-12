@@ -2,6 +2,36 @@
 use matrux_spatial::Position;
 use std::collections::HashSet;
 
+/// The direction in which a piece rotates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RotationDirection {
+    Clockwise,
+    CounterClockwise,
+}
+
+/// A rotation pivot expressed in half-cell coordinate units.
+///
+/// For example, (1, 1) is the center of cell (0, 0),
+/// while (2, 2) is the intersection between four cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RotationPivot {
+    pub x: i32,
+    pub y: i32,
+}
+
+impl RotationPivot {
+    pub fn new(x: i32, y: i32) -> Self {
+        Self { x, y }
+    }
+}
+
+/// Errors that can occur while rotating a piece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RotationError {
+    CoordinateOverflow,
+    InvalidGridAlignment,
+}
+
 /// Describes the geometry of a piece using positions relative
 /// to the piece's own origin.
 ///
@@ -61,6 +91,67 @@ impl PieceShape {
             Position::new(max_x, max_y),
         )
     }
+    /// Returns a rotated copy of this shape.
+///
+/// Cell coordinates are transformed around the supplied pivot.
+/// The original shape is not modified.
+pub fn rotated(
+    &self,
+    pivot: RotationPivot,
+    direction: RotationDirection,
+) -> Result<Self, RotationError> {
+    let mut rotated_cells = Vec::with_capacity(self.cells.len());
+
+    for cell in &self.cells {
+        // Convert cell coordinates into half-cell units.
+        let center_x = cell.x
+            .checked_mul(2)
+            .and_then(|value| value.checked_add(1))
+            .ok_or(RotationError::CoordinateOverflow)?;
+
+        let center_y = cell.y
+            .checked_mul(2)
+            .and_then(|value| value.checked_add(1))
+            .ok_or(RotationError::CoordinateOverflow)?;
+
+        let relative_x = center_x
+            .checked_sub(pivot.x)
+            .ok_or(RotationError::CoordinateOverflow)?;
+
+        let relative_y = center_y
+            .checked_sub(pivot.y)
+            .ok_or(RotationError::CoordinateOverflow)?;
+
+        // Rotate around the pivot.
+        // Coordinates use positive Y downward.
+        let (new_x, new_y) = match direction {
+            RotationDirection::Clockwise => (
+                pivot.x.checked_sub(relative_y),
+                pivot.y.checked_add(relative_x),
+            ),
+            RotationDirection::CounterClockwise => (
+                pivot.x.checked_add(relative_y),
+                pivot.y.checked_sub(relative_x),
+            ),
+        };
+
+        let new_x = new_x.ok_or(RotationError::CoordinateOverflow)?;
+        let new_y = new_y.ok_or(RotationError::CoordinateOverflow)?;
+
+        // A cell center must have odd half-cell coordinates.
+        if new_x.rem_euclid(2) != 1 || new_y.rem_euclid(2) != 1 {
+            return Err(RotationError::InvalidGridAlignment);
+        }
+
+        rotated_cells.push(Position::new(
+            (new_x - 1) / 2,
+            (new_y - 1) / 2,
+        ));
+    }
+
+    PieceShape::new(rotated_cells)
+        .map_err(|_| RotationError::InvalidGridAlignment)
+}
 }
 
 /// A reusable definition of a piece.
@@ -237,4 +328,111 @@ mod tests {
         assert_eq!(single_cell.cell_count(), 1);
         assert_eq!(large_shape.cell_count(), 6);
     }
+
+    #[test]
+fn rotates_single_cell_clockwise() {
+    let shape = PieceShape::new(vec![
+        Position::new(1, 0),
+    ]).unwrap();
+
+    let rotated = shape.rotated(
+        RotationPivot::new(1, 1),
+        RotationDirection::Clockwise,
+    ).unwrap();
+
+    assert_eq!(
+        rotated.cells(),
+        &[Position::new(0, 1)]
+    );
+}
+
+#[test]
+fn rotates_single_cell_counterclockwise() {
+    let shape = PieceShape::new(vec![
+        Position::new(1, 0),
+    ]).unwrap();
+
+    let rotated = shape.rotated(
+        RotationPivot::new(1, 1),
+        RotationDirection::CounterClockwise,
+    ).unwrap();
+
+    assert_eq!(
+        rotated.cells(),
+        &[Position::new(0, -1)]
+    );
+}
+
+#[test]
+fn four_clockwise_rotations_restore_original_shape() {
+    let shape = PieceShape::new(vec![
+        Position::new(0, 0),
+        Position::new(1, 0),
+        Position::new(2, 0),
+        Position::new(1, 1),
+    ]).unwrap();
+
+    let pivot = RotationPivot::new(3, 3);
+    let mut rotated = shape.clone();
+
+    for _ in 0..4 {
+        rotated = rotated.rotated(
+            pivot,
+            RotationDirection::Clockwise,
+        ).unwrap();
+    }
+
+    assert_eq!(rotated.cells(), shape.cells());
+}
+
+#[test]
+fn rotation_does_not_modify_original_shape() {
+    let shape = PieceShape::new(vec![
+        Position::new(1, 0),
+        Position::new(0, 1),
+    ]).unwrap();
+
+    let original_cells = shape.cells().to_vec();
+
+    let _rotated = shape.rotated(
+        RotationPivot::new(1, 1),
+        RotationDirection::Clockwise,
+    ).unwrap();
+
+    assert_eq!(shape.cells(), original_cells);
+}
+
+#[test]
+fn supports_rotation_of_negative_coordinates() {
+    let shape = PieceShape::new(vec![
+        Position::new(-1, 0),
+    ]).unwrap();
+
+    let rotated = shape.rotated(
+        RotationPivot::new(1, 1),
+        RotationDirection::Clockwise,
+    ).unwrap();
+
+    assert_eq!(
+        rotated.cells(),
+        &[Position::new(0, -1)]
+    );
+}
+
+#[test]
+fn rejects_rotation_with_invalid_grid_alignment() {
+    let shape = PieceShape::new(vec![
+        Position::new(0, 0),
+    ]).unwrap();
+
+    let result = shape.rotated(
+        RotationPivot::new(0, 1),
+        RotationDirection::Clockwise,
+    );
+
+    assert_eq!(
+        result,
+        Err(RotationError::InvalidGridAlignment)
+    );
+}
 }

@@ -1,10 +1,11 @@
-use matrux_pieces::{PieceDefinition, RotationDirection, RotationSystem};
+use matrux_pieces::{PieceCatalog, PieceDefinition, RotationDirection, RotationSystem};
 use matrux_spatial::{BoardSize, Position, RectangularBoard};
 
 use crate::{
     ActivePieceLockError, ActivePieceLockState, DropDistances, GameplayOutcome,
     GameplayOutcomeError, GravityConfig, GravityTimer, LineClear, LockDelayConfig, LockDelayUpdate,
-    PlacementError, ScoreState, ScoringConfig, SpawnError,
+    PieceGenerationStrategy, PieceGenerator, PieceQueue, PlacementError, ScoreState, ScoringConfig,
+    SpawnError,
 };
 
 /// Configuration shared by a gameplay session.
@@ -68,6 +69,64 @@ impl std::fmt::Display for GameSessionConfigError {
 }
 
 impl std::error::Error for GameSessionConfigError {}
+
+/// Errors produced when configuring piece generation for a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameSessionPieceGenerationConfigError {
+    EmptyCatalog,
+    ZeroQueueSize,
+    UnknownPieceId(String),
+}
+
+/// Errors produced when spawning the next generated piece.
+#[derive(Debug)]
+pub enum GameSessionQueuedSpawnError {
+    InvalidStatus(GameSessionStatus),
+    GenerationNotConfigured,
+    EmptyQueue,
+    UnknownPieceId(String),
+    Spawn(SpawnError),
+}
+
+impl std::fmt::Display for GameSessionQueuedSpawnError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidStatus(status) => {
+                write!(f, "cannot spawn a piece while session is {status:?}")
+            }
+            Self::GenerationNotConfigured => {
+                write!(f, "piece generation is not configured")
+            }
+            Self::EmptyQueue => write!(f, "piece queue is empty"),
+            Self::UnknownPieceId(id) => {
+                write!(f, "piece queue contains unknown piece ID: {id}")
+            }
+            Self::Spawn(error) => write!(f, "piece spawn failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for GameSessionQueuedSpawnError {}
+
+impl From<SpawnError> for GameSessionQueuedSpawnError {
+    fn from(error: SpawnError) -> Self {
+        Self::Spawn(error)
+    }
+}
+
+impl std::fmt::Display for GameSessionPieceGenerationConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyCatalog => write!(f, "piece catalog must not be empty"),
+            Self::ZeroQueueSize => write!(f, "piece queue size must be greater than zero"),
+            Self::UnknownPieceId(id) => {
+                write!(f, "piece generator produced unknown piece ID: {id}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for GameSessionPieceGenerationConfigError {}
 
 /// The lifecycle state of a gameplay session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +274,13 @@ impl From<GameplayOutcomeError> for GameSessionLockError {
     }
 }
 
+struct SessionPieceGeneration {
+    catalog: PieceCatalog,
+    queue: PieceQueue,
+    generator: PieceGenerator<Box<dyn PieceGenerationStrategy>>,
+    queue_size: usize,
+}
+
 /// The state and resources owned by one gameplay session.
 pub struct GameSession {
     config: GameSessionConfig,
@@ -224,6 +290,7 @@ pub struct GameSession {
     level: u32,
     status: GameSessionStatus,
     active_piece: Option<ActivePieceLockState>,
+    piece_generation: Option<SessionPieceGeneration>,
 }
 
 impl GameSession {
@@ -239,7 +306,58 @@ impl GameSession {
             status: GameSessionStatus::ReadyToSpawn,
             active_piece: None,
             config,
+            piece_generation: None,
         }
+    }
+
+    /// Creates a session with seeded, automatic piece generation.
+    ///
+    /// The queue is initially filled to `queue_size`. After each successful
+    /// queued spawn, it is replenished to that size.
+    pub fn with_piece_generation<S>(
+        board_size: BoardSize,
+        config: GameSessionConfig,
+        catalog: PieceCatalog,
+        seed: u64,
+        strategy: S,
+        queue_size: usize,
+    ) -> Result<Self, GameSessionPieceGenerationConfigError>
+    where
+        S: PieceGenerationStrategy + 'static,
+    {
+        if catalog.is_empty() {
+            return Err(GameSessionPieceGenerationConfigError::EmptyCatalog);
+        }
+
+        if queue_size == 0 {
+            return Err(GameSessionPieceGenerationConfigError::ZeroQueueSize);
+        }
+
+        let strategy: Box<dyn PieceGenerationStrategy> = Box::new(strategy);
+        let mut generator = PieceGenerator::new(seed, strategy);
+        let mut queue = PieceQueue::new();
+
+        generator.fill_queue(&mut queue, queue_size);
+
+        // Validate the initially generated queue before creating the session.
+        for id in queue.preview(queue_size) {
+            if catalog.get(id).is_none() {
+                return Err(GameSessionPieceGenerationConfigError::UnknownPieceId(
+                    id.to_owned(),
+                ));
+            }
+        }
+
+        let mut session = Self::new(board_size, config);
+
+        session.piece_generation = Some(SessionPieceGeneration {
+            catalog,
+            queue,
+            generator,
+            queue_size,
+        });
+
+        Ok(session)
     }
 
     /// Spawns a piece at the specified board position.
@@ -266,6 +384,63 @@ impl GameSession {
         self.gravity_timer.reset();
         self.active_piece = Some(ActivePieceLockState::new(piece, self.config.lock_delay()));
         self.status = GameSessionStatus::Active;
+
+        Ok(())
+    }
+
+    /// Spawns the next piece from the configured piece queue.
+    ///
+    /// The queue entry is consumed only after the piece has spawned successfully.
+    /// The queue is then replenished to its configured size.
+    pub fn spawn_next_piece(
+        &mut self,
+        origin: Position,
+    ) -> Result<(), GameSessionQueuedSpawnError> {
+        if self.status != GameSessionStatus::ReadyToSpawn {
+            return Err(GameSessionQueuedSpawnError::InvalidStatus(self.status));
+        }
+
+        let generation = self
+            .piece_generation
+            .as_ref()
+            .ok_or(GameSessionQueuedSpawnError::GenerationNotConfigured)?;
+
+        let piece_id = generation
+            .queue
+            .front()
+            .ok_or(GameSessionQueuedSpawnError::EmptyQueue)?
+            .to_owned();
+
+        let definition = generation
+            .catalog
+            .get(&piece_id)
+            .ok_or_else(|| GameSessionQueuedSpawnError::UnknownPieceId(piece_id.clone()))?;
+
+        let piece = match crate::spawn_piece(&self.board, definition, origin) {
+            Ok(piece) => piece,
+            Err(error) => {
+                self.status = GameSessionStatus::GameOver;
+                return Err(GameSessionQueuedSpawnError::Spawn(error));
+            }
+        };
+
+        // Commit the successful spawn.
+        self.gravity_timer.reset();
+        self.active_piece = Some(ActivePieceLockState::new(piece, self.config.lock_delay()));
+        self.status = GameSessionStatus::Active;
+
+        // Consume the spawned ID and replenish the queue.
+        let generation = self
+            .piece_generation
+            .as_mut()
+            .expect("generation state was checked before spawning");
+
+        generation.queue.pop();
+
+        let missing_entries = generation.queue_size - generation.queue.len();
+        generation
+            .generator
+            .fill_queue(&mut generation.queue, missing_entries);
 
         Ok(())
     }
@@ -464,5 +639,19 @@ impl GameSession {
     /// Returns the active piece, if one exists.
     pub const fn active_piece(&self) -> Option<&ActivePieceLockState> {
         self.active_piece.as_ref()
+    }
+
+    /// Returns the piece queue, if piece generation is configured.
+    pub fn piece_queue(&self) -> Option<&PieceQueue> {
+        self.piece_generation
+            .as_ref()
+            .map(|generation| &generation.queue)
+    }
+
+    /// Returns the piece catalog, if piece generation is configured.
+    pub fn piece_catalog(&self) -> Option<&PieceCatalog> {
+        self.piece_generation
+            .as_ref()
+            .map(|generation| &generation.catalog)
     }
 }

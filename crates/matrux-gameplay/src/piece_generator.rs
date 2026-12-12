@@ -56,6 +56,15 @@ pub trait PieceGenerationStrategy {
     fn next_piece_id(&mut self, rng: &mut SeededRng) -> String;
 }
 
+impl<T> PieceGenerationStrategy for Box<T>
+where
+    T: PieceGenerationStrategy + ?Sized,
+{
+    fn next_piece_id(&mut self, rng: &mut SeededRng) -> String {
+        (**self).next_piece_id(rng)
+    }
+}
+
 /// Errors that can occur when creating a seven-bag strategy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SevenBagError {

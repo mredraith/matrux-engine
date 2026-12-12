@@ -1,9 +1,10 @@
 use matrux_gameplay::{
-    DropDistances, GameSession, GameSessionConfig, GameSessionLockError, GameSessionSpawnError,
+    DropDistances, GameSession, GameSessionConfig, GameSessionLockError,
+    GameSessionPieceGenerationConfigError, GameSessionQueuedSpawnError, GameSessionSpawnError,
     GameSessionStatus, GameSessionUpdateError, GravityConfig, LineClear, LockDelayConfig,
-    LockDelayUpdate, ScoringConfig, SpawnError,
+    LockDelayUpdate, PieceGenerationStrategy, ScoringConfig, SeededRng, SpawnError,
 };
-use matrux_pieces::{PieceDefinition, PieceShape};
+use matrux_pieces::{PieceCatalog, PieceDefinition, PieceShape};
 use matrux_spatial::{BoardSize, Position};
 
 fn make_config() -> GameSessionConfig {
@@ -36,6 +37,57 @@ fn make_square() -> PieceShape {
 
 fn make_definition() -> PieceDefinition {
     PieceDefinition::new("square", "Square", make_square())
+}
+
+fn make_other_definition() -> PieceDefinition {
+    PieceDefinition::new(
+        "other",
+        "Other",
+        PieceShape::new(vec![Position::new(0, 0)]).unwrap(),
+    )
+}
+
+fn make_catalog() -> PieceCatalog {
+    PieceCatalog::new(vec![make_definition(), make_other_definition()]).unwrap()
+}
+
+/// A predictable strategy that cycles through a configured sequence.
+struct SequenceStrategy {
+    ids: Vec<String>,
+    next_index: usize,
+}
+
+impl SequenceStrategy {
+    fn new(ids: &[&str]) -> Self {
+        assert!(!ids.is_empty());
+
+        Self {
+            ids: ids.iter().map(|id| (*id).to_owned()).collect(),
+            next_index: 0,
+        }
+    }
+}
+
+impl PieceGenerationStrategy for SequenceStrategy {
+    fn next_piece_id(&mut self, _rng: &mut SeededRng) -> String {
+        let id = self.ids[self.next_index % self.ids.len()].clone();
+        self.next_index += 1;
+        id
+    }
+}
+
+fn make_generated_session(
+    ids: &[&str],
+    queue_size: usize,
+) -> Result<GameSession, GameSessionPieceGenerationConfigError> {
+    GameSession::with_piece_generation(
+        BoardSize::new(10, 20).unwrap(),
+        make_config(),
+        make_catalog(),
+        12345,
+        SequenceStrategy::new(ids),
+        queue_size,
+    )
 }
 
 #[test]
@@ -398,4 +450,162 @@ fn successful_lock_allows_spawning_the_next_piece() {
         session.active_piece().unwrap().piece().position(),
         &Position::new(0, 0)
     );
+}
+
+#[test]
+fn generated_session_starts_with_filled_queue() {
+    let session = make_generated_session(&["square", "other"], 3).unwrap();
+
+    assert_eq!(session.status(), GameSessionStatus::ReadyToSpawn);
+
+    let queue = session.piece_queue().unwrap();
+
+    assert_eq!(queue.len(), 3);
+    assert_eq!(
+        queue.preview(3).collect::<Vec<_>>(),
+        vec!["square", "other", "square"]
+    );
+
+    assert!(session.piece_catalog().is_some());
+}
+
+#[test]
+fn generated_session_spawns_next_queued_piece() {
+    let mut session = make_generated_session(&["square", "other"], 3).unwrap();
+
+    session.spawn_next_piece(Position::new(0, 0)).unwrap();
+
+    assert_eq!(session.status(), GameSessionStatus::Active);
+    assert_eq!(
+        session.active_piece().unwrap().piece().position(),
+        &Position::new(0, 0)
+    );
+
+    let queue = session.piece_queue().unwrap();
+
+    assert_eq!(
+        queue.preview(3).collect::<Vec<_>>(),
+        vec!["other", "square", "other"]
+    );
+}
+
+#[test]
+fn generated_queue_is_replenished_after_successful_spawn() {
+    let mut session = make_generated_session(&["square", "other"], 4).unwrap();
+
+    assert_eq!(session.piece_queue().unwrap().len(), 4);
+
+    session.spawn_next_piece(Position::new(0, 0)).unwrap();
+
+    assert_eq!(session.piece_queue().unwrap().len(), 4);
+}
+
+#[test]
+fn generated_session_rejects_empty_catalog() {
+    let result = GameSession::with_piece_generation(
+        BoardSize::new(10, 20).unwrap(),
+        make_config(),
+        PieceCatalog::new(Vec::<PieceDefinition>::new()).unwrap(),
+        12345,
+        SequenceStrategy::new(&["square"]),
+        3,
+    );
+
+    assert!(matches!(
+        result,
+        Err(GameSessionPieceGenerationConfigError::EmptyCatalog)
+    ));
+}
+
+#[test]
+fn generated_session_rejects_zero_queue_size() {
+    let result = make_generated_session(&["square"], 0);
+
+    assert!(matches!(
+        result,
+        Err(GameSessionPieceGenerationConfigError::ZeroQueueSize)
+    ));
+}
+
+#[test]
+fn generated_session_rejects_unknown_initial_piece_id() {
+    let result = make_generated_session(&["missing"], 2);
+
+    assert!(matches!(
+        result,
+        Err(GameSessionPieceGenerationConfigError::UnknownPieceId(id))
+            if id == "missing"
+    ));
+}
+
+#[test]
+fn generated_session_rejects_unknown_later_piece_id_without_consuming_it() {
+    let mut session = make_generated_session(&["square", "missing"], 1).unwrap();
+
+    session.spawn_next_piece(Position::new(3, 18)).unwrap();
+
+    session.update(500).unwrap();
+
+    session
+        .lock_active_piece(None, false, DropDistances::default())
+        .unwrap();
+
+    assert_eq!(session.status(), GameSessionStatus::ReadyToSpawn);
+    assert_eq!(session.piece_queue().unwrap().front(), Some("missing"));
+
+    let result = session.spawn_next_piece(Position::new(0, 0));
+
+    assert!(matches!(
+        result,
+        Err(GameSessionQueuedSpawnError::UnknownPieceId(id)) if id == "missing"
+    ));
+
+    assert_eq!(session.status(), GameSessionStatus::ReadyToSpawn);
+    assert_eq!(session.piece_queue().unwrap().front(), Some("missing"));
+}
+
+#[test]
+fn generated_session_rejects_spawn_when_generation_is_not_configured() {
+    let mut session = make_session();
+
+    let result = session.spawn_next_piece(Position::new(0, 0));
+
+    assert!(matches!(
+        result,
+        Err(GameSessionQueuedSpawnError::GenerationNotConfigured)
+    ));
+}
+
+#[test]
+fn generated_session_rejects_second_spawn_while_active() {
+    let mut session = make_generated_session(&["square", "other"], 2).unwrap();
+
+    session.spawn_next_piece(Position::new(0, 0)).unwrap();
+
+    let result = session.spawn_next_piece(Position::new(5, 0));
+
+    assert!(matches!(
+        result,
+        Err(GameSessionQueuedSpawnError::InvalidStatus(
+            GameSessionStatus::Active
+        ))
+    ));
+}
+
+#[test]
+fn failed_generated_spawn_enters_game_over_without_consuming_queue_entry() {
+    let mut session = make_generated_session(&["square", "other"], 2).unwrap();
+
+    let result = session.spawn_next_piece(Position::new(9, 0));
+
+    assert!(matches!(
+        result,
+        Err(GameSessionQueuedSpawnError::Spawn(
+            SpawnError::InvalidSpawnPosition(_)
+        ))
+    ));
+
+    assert_eq!(session.status(), GameSessionStatus::GameOver);
+
+    assert_eq!(session.piece_queue().unwrap().front(), Some("square"));
 }

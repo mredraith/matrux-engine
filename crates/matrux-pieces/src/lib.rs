@@ -1,6 +1,9 @@
 use matrux_spatial::Position;
 use std::collections::HashSet;
 
+mod piece_catalog;
+pub use piece_catalog::{PieceCatalog, PieceCatalogError};
+
 /// The direction in which a piece rotates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RotationDirection {

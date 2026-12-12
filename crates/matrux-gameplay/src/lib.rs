@@ -1,14 +1,258 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+use matrux_pieces::PieceShape;
+use matrux_spatial::{BoardError, Position, RectangularBoard};
+
+/// Errors that can occur when placing a piece.
+#[derive(Debug)]
+pub enum PlacementError {
+    /// A piece cell would be outside the board.
+    OutOfBounds(Position),
+
+    /// A piece cell would overlap an occupied board cell.
+    Occupied(Position),
+
+    /// Calculating a piece cell's board position exceeded i32 limits.
+    CoordinateOverflow,
+
+    /// An underlying board operation failed.
+    Board(BoardError),
+}
+
+impl std::fmt::Display for PlacementError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::OutOfBounds(position) => {
+                write!(f, "Piece cell is outside the board at ({}, {})",
+                    position.x, position.y)
+            }
+            Self::Occupied(position) => {
+                write!(f, "Piece cell overlaps an occupied cell at ({}, {})",
+                    position.x, position.y)
+            }
+            Self::CoordinateOverflow => {
+                write!(f, "Piece position exceeds coordinate limits")
+            }
+            Self::Board(error) => write!(f, "Board error: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for PlacementError {}
+
+impl From<BoardError> for PlacementError {
+    fn from(error: BoardError) -> Self {
+        Self::Board(error)
+    }
+}
+
+/// Converts a piece's local cell coordinates into board coordinates.
+fn board_positions(
+    shape: &PieceShape,
+    origin: Position,
+) -> Result<Vec<Position>, PlacementError> {
+    shape
+        .cells()
+        .iter()
+        .map(|cell| {
+            let x = origin.x
+                .checked_add(cell.x)
+                .ok_or(PlacementError::CoordinateOverflow)?;
+
+            let y = origin.y
+                .checked_add(cell.y)
+                .ok_or(PlacementError::CoordinateOverflow)?;
+
+            Ok(Position::new(x, y))
+        })
+        .collect()
+}
+
+/// Checks whether a piece can be placed without modifying the board.
+pub fn can_place_piece(
+    board: &RectangularBoard,
+    shape: &PieceShape,
+    origin: Position,
+) -> Result<(), PlacementError> {
+    let positions = board_positions(shape, origin)?;
+
+    for position in positions {
+        if !board.contains(position) {
+            return Err(PlacementError::OutOfBounds(position));
+        }
+
+        if board.is_occupied(position)? {
+            return Err(PlacementError::Occupied(position));
+        }
+    }
+
+    Ok(())
+}
+
+/// Places a piece on the board if every cell is valid.
+///
+/// The board is not modified if validation fails.
+pub fn place_piece(
+    board: &mut RectangularBoard,
+    shape: &PieceShape,
+    origin: Position,
+) -> Result<(), PlacementError> {
+    // Validate every cell before modifying the board.
+    can_place_piece(board, shape, origin)?;
+
+    let positions = board_positions(shape, origin)?;
+
+    for position in positions {
+        board.occupy(position)?;
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn make_square() -> PieceShape {
+        PieceShape::new(vec![
+            Position::new(0, 0),
+            Position::new(1, 0),
+            Position::new(0, 1),
+            Position::new(1, 1),
+        ])
+        .unwrap()
+    }
+
+    fn make_board() -> RectangularBoard {
+        let size = matrux_spatial::BoardSize::new(10, 20).unwrap();
+        RectangularBoard::new(size)
+    }
+
     #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
+    fn allows_valid_piece_placement() {
+        let board = make_board();
+        let shape = make_square();
+
+        assert!(can_place_piece(
+            &board,
+            &shape,
+            Position::new(3, 4)
+        ).is_ok());
+    }
+
+    #[test]
+    fn detects_piece_out_of_bounds() {
+        let board = make_board();
+        let shape = make_square();
+
+        let result = can_place_piece(
+            &board,
+            &shape,
+            Position::new(9, 4)
+        );
+
+        assert!(matches!(
+            result,
+            Err(PlacementError::OutOfBounds(_))
+        ));
+    }
+
+    #[test]
+    fn detects_collision_with_occupied_cell() {
+        let mut board = make_board();
+        let shape = make_square();
+
+        board.occupy(Position::new(4, 5)).unwrap();
+
+        let result = can_place_piece(
+            &board,
+            &shape,
+            Position::new(3, 4)
+        );
+
+        assert!(matches!(
+            result,
+            Err(PlacementError::Occupied(_))
+        ));
+    }
+
+    #[test]
+    fn places_all_piece_cells() {
+        let mut board = make_board();
+        let shape = make_square();
+
+        place_piece(
+            &mut board,
+            &shape,
+            Position::new(3, 4)
+        ).unwrap();
+
+        assert!(board.is_occupied(Position::new(3, 4)).unwrap());
+        assert!(board.is_occupied(Position::new(4, 4)).unwrap());
+        assert!(board.is_occupied(Position::new(3, 5)).unwrap());
+        assert!(board.is_occupied(Position::new(4, 5)).unwrap());
+    }
+
+    #[test]
+    fn failed_placement_does_not_modify_board() {
+        let mut board = make_board();
+        let shape = make_square();
+
+        board.occupy(Position::new(4, 5)).unwrap();
+
+        let result = place_piece(
+            &mut board,
+            &shape,
+            Position::new(3, 4)
+        );
+
+        assert!(result.is_err());
+
+        // The other cells must remain empty.
+        assert!(!board.is_occupied(Position::new(3, 4)).unwrap());
+        assert!(!board.is_occupied(Position::new(4, 4)).unwrap());
+        assert!(!board.is_occupied(Position::new(3, 5)).unwrap());
+
+        // The original occupied cell must remain occupied.
+        assert!(board.is_occupied(Position::new(4, 5)).unwrap());
+    }
+
+    #[test]
+    fn supports_negative_local_coordinates() {
+        let mut board = make_board();
+
+        let shape = PieceShape::new(vec![
+            Position::new(-1, 0),
+            Position::new(0, 0),
+        ])
+        .unwrap();
+
+        place_piece(
+            &mut board,
+            &shape,
+            Position::new(5, 5)
+        ).unwrap();
+
+        assert!(board.is_occupied(Position::new(4, 5)).unwrap());
+        assert!(board.is_occupied(Position::new(5, 5)).unwrap());
+    }
+
+    #[test]
+    fn detects_coordinate_overflow() {
+        let board = make_board();
+
+        let shape = PieceShape::new(vec![
+            Position::new(1, 0),
+        ])
+        .unwrap();
+
+        let result = can_place_piece(
+            &board,
+            &shape,
+            Position::new(i32::MAX, 0)
+        );
+
+        assert!(matches!(
+            result,
+            Err(PlacementError::CoordinateOverflow)
+        ));
     }
 }

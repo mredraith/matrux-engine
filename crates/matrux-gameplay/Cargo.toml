@@ -4,3 +4,5 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+matrux-spatial = { path = "../matrux-spatial" }
+matrux-pieces = { path = "../matrux-pieces" }

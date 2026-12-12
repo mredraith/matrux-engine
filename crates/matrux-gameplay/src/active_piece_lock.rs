@@ -1,5 +1,5 @@
 use matrux_pieces::{RotationDirection, RotationError, RotationPivot, RotationSystem};
-use matrux_spatial::RectangularBoard;
+use matrux_spatial::{Position, RectangularBoard};
 
 use crate::{ActivePiece, LockDelayConfig, LockDelayTimer, PlacementError};
 
@@ -9,6 +9,8 @@ pub enum ActivePieceLockError {
     Placement(PlacementError),
     Rotation(RotationError),
     PieceExpired,
+    PieceNotExpired,
+    PieceAlreadyLocked,
 }
 
 impl From<PlacementError> for ActivePieceLockError {
@@ -29,16 +31,17 @@ pub enum LockDelayUpdate {
     Airborne,
     Waiting { remaining_ms: u64 },
     Expired,
+    Locked,
 }
 
 /// Coordinates an active piece with its lock delay timer.
 ///
-/// This type does not place the piece into the board. It manages
-/// movement-related lock resets and reports when the piece is ready
-/// to be locked.
+/// This type manages movement-related lock resets and reports when
+/// the piece is ready to be locked into the board.
 pub struct ActivePieceLockState {
     piece: ActivePiece,
     timer: LockDelayTimer,
+    locked: bool,
 }
 
 impl ActivePieceLockState {
@@ -46,6 +49,7 @@ impl ActivePieceLockState {
         Self {
             piece,
             timer: LockDelayTimer::new(config),
+            locked: false,
         }
     }
 
@@ -69,6 +73,10 @@ impl ActivePieceLockState {
         board: &RectangularBoard,
         elapsed_ms: u64,
     ) -> Result<LockDelayUpdate, PlacementError> {
+        if self.locked {
+            return Ok(LockDelayUpdate::Locked);
+        }
+
         if self.timer.is_expired() {
             return Ok(LockDelayUpdate::Expired);
         }
@@ -151,6 +159,31 @@ impl ActivePieceLockState {
         Ok(rotated)
     }
 
+    /// Locks the expired active piece into the board.
+    ///
+    /// Returns the world-space positions occupied by the piece.
+    /// If placement fails, the board and active-piece state remain unchanged.
+    pub fn lock_into_board(
+        &mut self,
+        board: &mut RectangularBoard,
+    ) -> Result<Vec<Position>, ActivePieceLockError> {
+        if self.locked {
+            return Err(ActivePieceLockError::PieceAlreadyLocked);
+        }
+
+        if !self.timer.is_expired() {
+            return Err(ActivePieceLockError::PieceNotExpired);
+        }
+
+        let positions = crate::board_positions(&self.piece.shape, self.piece.origin)?;
+
+        crate::place_piece(board, &self.piece.shape, self.piece.origin)?;
+
+        self.locked = true;
+
+        Ok(positions)
+    }
+
     fn update_after_successful_action(
         &mut self,
         board: &RectangularBoard,
@@ -171,6 +204,10 @@ impl ActivePieceLockState {
     }
 
     fn ensure_not_expired(&self) -> Result<(), ActivePieceLockError> {
+        if self.locked {
+            return Err(ActivePieceLockError::PieceAlreadyLocked);
+        }
+
         if self.timer.is_expired() {
             return Err(ActivePieceLockError::PieceExpired);
         }

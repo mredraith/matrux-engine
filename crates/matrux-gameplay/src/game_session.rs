@@ -2,8 +2,9 @@ use matrux_pieces::{PieceDefinition, RotationDirection, RotationSystem};
 use matrux_spatial::{BoardSize, Position, RectangularBoard};
 
 use crate::{
-    ActivePieceLockError, ActivePieceLockState, GravityConfig, GravityTimer, LockDelayConfig,
-    LockDelayUpdate, PlacementError, ScoreState, ScoringConfig, SpawnError,
+    ActivePieceLockError, ActivePieceLockState, DropDistances, GameplayOutcome,
+    GameplayOutcomeError, GravityConfig, GravityTimer, LineClear, LockDelayConfig, LockDelayUpdate,
+    PlacementError, ScoreState, ScoringConfig, SpawnError,
 };
 
 /// Configuration shared by a gameplay session.
@@ -178,6 +179,42 @@ impl From<ActivePieceLockError> for GameSessionUpdateError {
     }
 }
 
+/// Errors produced when locking the active piece in a gameplay session.
+#[derive(Debug)]
+pub enum GameSessionLockError {
+    InvalidStatus(GameSessionStatus),
+    NoActivePiece,
+    Piece(ActivePieceLockError),
+    Scoring(GameplayOutcomeError),
+}
+
+impl std::fmt::Display for GameSessionLockError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidStatus(status) => {
+                write!(f, "cannot lock a piece while session is {status:?}")
+            }
+            Self::NoActivePiece => write!(f, "there is no active piece"),
+            Self::Piece(error) => write!(f, "piece locking failed: {error:?}"),
+            Self::Scoring(error) => write!(f, "scoring failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for GameSessionLockError {}
+
+impl From<ActivePieceLockError> for GameSessionLockError {
+    fn from(error: ActivePieceLockError) -> Self {
+        Self::Piece(error)
+    }
+}
+
+impl From<GameplayOutcomeError> for GameSessionLockError {
+    fn from(error: GameplayOutcomeError) -> Self {
+        Self::Scoring(error)
+    }
+}
+
 /// The state and resources owned by one gameplay session.
 pub struct GameSession {
     config: GameSessionConfig,
@@ -344,6 +381,54 @@ impl GameSession {
             grounded,
             lock_delay,
         })
+    }
+
+    /// Locks the expired active piece, processes its gameplay outcome,
+    /// and updates the session score.
+    ///
+    /// Board, score, and session state are committed only after locking,
+    /// outcome validation, and scoring have all succeeded.
+    pub fn lock_active_piece(
+        &mut self,
+        line_clear: Option<LineClear>,
+        perfect_clear: bool,
+        drop_distances: DropDistances,
+    ) -> Result<GameplayOutcome, GameSessionLockError> {
+        if self.status != GameSessionStatus::Active {
+            return Err(GameSessionLockError::InvalidStatus(self.status));
+        }
+
+        let active_piece = self
+            .active_piece
+            .as_mut()
+            .ok_or(GameSessionLockError::NoActivePiece)?;
+
+        // Stage board modifications independently of the session board.
+        let mut staged_board = self.board.clone();
+
+        let mut outcome = active_piece.lock_into_gameplay_outcome(
+            &mut staged_board,
+            line_clear,
+            perfect_clear,
+            drop_distances,
+        )?;
+
+        // Stage scoring independently of the session score.
+        let mut staged_score = self.score.clone();
+
+        outcome.apply_scoring(
+            &mut staged_score,
+            &self.config.scoring,
+            u64::from(self.level),
+        )?;
+
+        // Commit only after every operation succeeds.
+        self.board = staged_board;
+        self.score = staged_score;
+        self.active_piece = None;
+        self.status = GameSessionStatus::ReadyToSpawn;
+
+        Ok(outcome)
     }
 
     /// Returns the session configuration.

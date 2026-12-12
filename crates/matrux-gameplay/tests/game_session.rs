@@ -1,7 +1,7 @@
 use matrux_gameplay::{
-    GameSession, GameSessionConfig, GameSessionSpawnError, GameSessionStatus,
-    GameSessionUpdateError, GravityConfig, LockDelayConfig, LockDelayUpdate, ScoringConfig,
-    SpawnError,
+    DropDistances, GameSession, GameSessionConfig, GameSessionLockError, GameSessionSpawnError,
+    GameSessionStatus, GameSessionUpdateError, GravityConfig, LineClear, LockDelayConfig,
+    LockDelayUpdate, ScoringConfig, SpawnError,
 };
 use matrux_pieces::{PieceDefinition, PieceShape};
 use matrux_spatial::{BoardSize, Position};
@@ -264,5 +264,138 @@ fn update_reports_blocked_gravity() {
     assert_eq!(
         session.active_piece().unwrap().piece().position(),
         &Position::new(3, 18)
+    );
+}
+
+fn make_expired_session() -> GameSession {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    // The square occupies the bottom two rows and starts grounded.
+    session
+        .spawn_piece(&definition, Position::new(3, 18))
+        .unwrap();
+
+    // The configured lock delay is 500 ms.
+    session.update(500).unwrap();
+
+    session
+}
+
+#[test]
+fn locks_expired_piece_and_returns_to_ready_to_spawn() {
+    let mut session = make_expired_session();
+
+    let outcome = session
+        .lock_active_piece(None, false, DropDistances::default())
+        .unwrap();
+
+    assert_eq!(session.status(), GameSessionStatus::ReadyToSpawn);
+    assert!(session.active_piece().is_none());
+
+    assert!(session.board().is_occupied(Position::new(3, 18)).unwrap());
+    assert!(session.board().is_occupied(Position::new(4, 18)).unwrap());
+    assert!(session.board().is_occupied(Position::new(3, 19)).unwrap());
+    assert!(session.board().is_occupied(Position::new(4, 19)).unwrap());
+
+    assert_eq!(outcome.line_clear(), None);
+    assert_eq!(outcome.lock_result().cleared_rows, Vec::<usize>::new());
+    assert_eq!(outcome.score().unwrap().total_points, 0);
+}
+
+#[test]
+fn locking_applies_drop_points_to_session_score() {
+    let mut session = make_expired_session();
+
+    let outcome = session
+        .lock_active_piece(None, false, DropDistances::new(2, 3))
+        .unwrap();
+
+    let breakdown = outcome.score().unwrap();
+
+    // Default scoring: 1 point per soft-drop cell and
+    // 2 points per hard-drop cell.
+    assert_eq!(breakdown.soft_drop_points, 2);
+    assert_eq!(breakdown.hard_drop_points, 6);
+    assert_eq!(breakdown.total_points, 8);
+    assert_eq!(session.score().total_score(), 8);
+}
+
+#[test]
+fn rejects_locking_before_piece_expires() {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    session
+        .spawn_piece(&definition, Position::new(3, 18))
+        .unwrap();
+
+    let result = session.lock_active_piece(None, false, DropDistances::default());
+
+    assert!(matches!(result, Err(GameSessionLockError::Piece(_))));
+    assert_eq!(session.status(), GameSessionStatus::Active);
+    assert!(session.board().is_empty());
+    assert!(session.active_piece().is_some());
+    assert_eq!(session.score().total_score(), 0);
+}
+
+#[test]
+fn rejects_locking_when_session_is_not_active() {
+    let mut session = make_session();
+
+    let result = session.lock_active_piece(None, false, DropDistances::default());
+
+    assert!(matches!(
+        result,
+        Err(GameSessionLockError::InvalidStatus(
+            GameSessionStatus::ReadyToSpawn
+        ))
+    ));
+
+    assert!(session.board().is_empty());
+    assert_eq!(session.score().total_score(), 0);
+}
+
+#[test]
+fn invalid_line_clear_classification_preserves_session_state() {
+    let mut session = make_expired_session();
+
+    let result =
+        session.lock_active_piece(Some(LineClear::Single), false, DropDistances::default());
+
+    assert!(matches!(result, Err(GameSessionLockError::Piece(_))));
+
+    // The failed outcome must not commit the staged board or score.
+    assert!(session.board().is_empty());
+    assert_eq!(session.score().total_score(), 0);
+    assert_eq!(session.status(), GameSessionStatus::Active);
+    assert!(session.active_piece().is_some());
+
+    // The same piece remains available for a valid locking operation.
+    let outcome = session
+        .lock_active_piece(None, false, DropDistances::default())
+        .unwrap();
+
+    assert_eq!(outcome.line_clear(), None);
+    assert_eq!(session.status(), GameSessionStatus::ReadyToSpawn);
+}
+
+#[test]
+fn successful_lock_allows_spawning_the_next_piece() {
+    let mut session = make_expired_session();
+    let definition = make_definition();
+
+    session
+        .lock_active_piece(None, false, DropDistances::default())
+        .unwrap();
+
+    session
+        .spawn_piece(&definition, Position::new(0, 0))
+        .unwrap();
+
+    assert_eq!(session.status(), GameSessionStatus::Active);
+    assert_eq!(
+        session.active_piece().unwrap().piece().position(),
+        &Position::new(0, 0)
     );
 }

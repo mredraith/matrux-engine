@@ -25,6 +25,42 @@ impl RotationPivot {
     }
 }
 
+/// Defines the pivot and ordered wall-kick offsets used during rotation.
+///
+/// Kick offsets are tested in the order supplied. The zero offset is
+/// always tested first, before any configured kicks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RotationSystem {
+    pivot: RotationPivot,
+    clockwise_kicks: Vec<Position>,
+    counterclockwise_kicks: Vec<Position>,
+}
+
+impl RotationSystem {
+    pub fn new(
+        pivot: RotationPivot,
+        clockwise_kicks: Vec<Position>,
+        counterclockwise_kicks: Vec<Position>,
+    ) -> Self {
+        Self {
+            pivot,
+            clockwise_kicks,
+            counterclockwise_kicks,
+        }
+    }
+
+    pub fn pivot(&self) -> RotationPivot {
+        self.pivot
+    }
+
+    pub fn kicks(&self, direction: RotationDirection) -> &[Position] {
+        match direction {
+            RotationDirection::Clockwise => &self.clockwise_kicks,
+            RotationDirection::CounterClockwise => &self.counterclockwise_kicks,
+        }
+    }
+}
+
 /// Errors that can occur while rotating a piece.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RotationError {
@@ -433,6 +469,61 @@ fn rejects_rotation_with_invalid_grid_alignment() {
     assert_eq!(
         result,
         Err(RotationError::InvalidGridAlignment)
+    );
+}
+
+#[test]
+fn creates_rotation_system() {
+    let pivot = RotationPivot { x: 2, y: 2 };
+
+    let system = RotationSystem::new(
+        pivot,
+        vec![Position::new(-1, 0), Position::new(1, 0)],
+        vec![Position::new(1, 0), Position::new(-1, 0)],
+    );
+
+    assert_eq!(system.pivot(), pivot);
+}
+
+#[test]
+fn provides_clockwise_kicks_in_configured_order() {
+    let system = RotationSystem::new(
+        RotationPivot { x: 2, y: 2 },
+        vec![
+            Position::new(-1, 0),
+            Position::new(1, 0),
+            Position::new(0, -1),
+        ],
+        vec![],
+    );
+
+    assert_eq!(
+        system.kicks(RotationDirection::Clockwise),
+        &[
+            Position::new(-1, 0),
+            Position::new(1, 0),
+            Position::new(0, -1),
+        ]
+    );
+}
+
+#[test]
+fn provides_counterclockwise_kicks_in_configured_order() {
+    let system = RotationSystem::new(
+        RotationPivot { x: 2, y: 2 },
+        vec![],
+        vec![
+            Position::new(1, 0),
+            Position::new(-1, 0),
+        ],
+    );
+
+    assert_eq!(
+        system.kicks(RotationDirection::CounterClockwise),
+        &[
+            Position::new(1, 0),
+            Position::new(-1, 0),
+        ]
     );
 }
 }

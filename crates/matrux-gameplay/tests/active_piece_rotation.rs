@@ -1,5 +1,10 @@
 use matrux_gameplay::ActivePiece;
-use matrux_pieces::{PieceShape, RotationDirection, RotationPivot};
+use matrux_pieces::{
+    PieceShape,
+    RotationDirection,
+    RotationPivot,
+    RotationSystem,
+};
 use matrux_spatial::{BoardSize, Position, RectangularBoard};
 
 fn create_board() -> RectangularBoard {
@@ -96,4 +101,105 @@ fn four_clockwise_rotations_restore_original_shape() {
     }
 
     assert_eq!(piece.shape(), &original_shape);
+}
+
+#[test]
+fn uses_wall_kick_when_basic_rotation_is_blocked() {
+    let mut board = create_board();
+
+    // Blocks the piece's destination at its original position.
+    board.occupy(Position::new(3, 2)).unwrap();
+
+    let mut piece = ActivePiece::new(
+        create_l_shape(),
+        Position::new(2, 2),
+    );
+
+    let system = RotationSystem::new(
+        create_pivot(),
+        vec![Position::new(-1, 0)],
+        vec![],
+    );
+
+    let rotated = piece
+        .try_rotate_with_system(
+            &board,
+            &system,
+            RotationDirection::Clockwise,
+        )
+        .unwrap();
+
+    assert!(rotated);
+    assert_eq!(*piece.position(), Position::new(1, 2));
+}
+
+#[test]
+fn tries_wall_kicks_in_configured_order() {
+    let mut board = create_board();
+
+    board.occupy(Position::new(3, 2)).unwrap();
+
+    let mut piece = ActivePiece::new(
+        create_l_shape(),
+        Position::new(2, 2),
+    );
+
+    let system = RotationSystem::new(
+        create_pivot(),
+        vec![
+            Position::new(-1, 0),
+            Position::new(1, 0),
+        ],
+        vec![],
+    );
+
+    let rotated = piece
+        .try_rotate_with_system(
+            &board,
+            &system,
+            RotationDirection::Clockwise,
+        )
+        .unwrap();
+
+    assert!(rotated);
+
+    // The first kick succeeds, so the second is never needed.
+    assert_eq!(*piece.position(), Position::new(1, 2));
+}
+
+#[test]
+fn failed_wall_kicks_leave_piece_unchanged() {
+    let mut board = create_board();
+
+    // Block the original rotation position and both kick destinations.
+    board.occupy(Position::new(3, 2)).unwrap();
+    board.occupy(Position::new(2, 2)).unwrap();
+    board.occupy(Position::new(4, 2)).unwrap();
+
+    let original_shape = create_l_shape();
+    let mut piece = ActivePiece::new(
+        original_shape.clone(),
+        Position::new(2, 2),
+    );
+
+    let system = RotationSystem::new(
+        create_pivot(),
+        vec![
+            Position::new(-1, 0),
+            Position::new(1, 0),
+        ],
+        vec![],
+    );
+
+    let rotated = piece
+        .try_rotate_with_system(
+            &board,
+            &system,
+            RotationDirection::Clockwise,
+        )
+        .unwrap();
+
+    assert!(!rotated);
+    assert_eq!(piece.shape(), &original_shape);
+    assert_eq!(*piece.position(), Position::new(2, 2));
 }

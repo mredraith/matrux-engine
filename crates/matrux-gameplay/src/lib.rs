@@ -1,4 +1,10 @@
-use matrux_pieces::{PieceShape, RotationDirection, RotationError, RotationPivot};
+use matrux_pieces::{
+    PieceShape,
+    RotationDirection,
+    RotationError,
+    RotationPivot,
+    RotationSystem,
+};
 use matrux_spatial::{BoardError, Position, RectangularBoard};
 
 /// Errors that can occur when placing a piece.
@@ -165,16 +171,45 @@ pub fn try_rotate(
     pivot: RotationPivot,
     direction: RotationDirection,
 ) -> Result<bool, RotationError> {
-    let rotated_shape = self.shape.rotated(pivot, direction)?;
+    let system = RotationSystem::new(pivot, Vec::new(), Vec::new());
 
-if can_place_piece(board, &rotated_shape, self.origin).is_err() {
-    return Ok(false);
+    self.try_rotate_with_system(board, &system, direction)
 }
 
-    self.shape = rotated_shape;
+pub fn try_rotate_with_system(
+    &mut self,
+    board: &RectangularBoard,
+    system: &RotationSystem,
+    direction: RotationDirection,
+) -> Result<bool, RotationError> {
+    let rotated_shape = self.shape.rotated(system.pivot(), direction)?;
 
-    Ok(true)
-} 
+    // Always try the original position first.
+    // Then try each configured kick in order.
+    let zero_offset = Position::new(0, 0);
+
+    for offset in std::iter::once(zero_offset)
+        .chain(system.kicks(direction).iter().copied())
+    {
+        let Some(x) = self.origin.x.checked_add(offset.x) else {
+            continue;
+        };
+
+        let Some(y) = self.origin.y.checked_add(offset.y) else {
+            continue;
+        };
+
+        let candidate_origin = Position::new(x, y);
+
+        if can_place_piece(board, &rotated_shape, candidate_origin).is_ok() {
+            self.shape = rotated_shape;
+            self.origin = candidate_origin;
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
 }
 
 #[cfg(test)]

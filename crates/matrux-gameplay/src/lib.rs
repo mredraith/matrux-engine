@@ -1,4 +1,4 @@
-use matrux_pieces::PieceShape;
+use matrux_pieces::{PieceShape, RotationDirection, RotationError, RotationPivot};
 use matrux_spatial::{BoardError, Position, RectangularBoard};
 
 /// Errors that can occur when placing a piece.
@@ -158,6 +158,23 @@ impl ActivePiece {
 
         Ok(())
     }
+
+pub fn try_rotate(
+    &mut self,
+    board: &RectangularBoard,
+    pivot: RotationPivot,
+    direction: RotationDirection,
+) -> Result<bool, RotationError> {
+    let rotated_shape = self.shape.rotated(pivot, direction)?;
+
+if can_place_piece(board, &rotated_shape, self.origin).is_err() {
+    return Ok(false);
+}
+
+    self.shape = rotated_shape;
+
+    Ok(true)
+} 
 }
 
 #[cfg(test)]

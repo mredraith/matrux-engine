@@ -44,6 +44,16 @@ pub struct ActivePieceLockState {
     locked: bool,
 }
 
+/// Result of locking a piece and clearing completed rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PieceLockResult {
+    /// Board positions occupied by the piece before row clearing.
+    pub locked_positions: Vec<Position>,
+
+    /// Row indices cleared, measured before rows were removed.
+    pub cleared_rows: Vec<usize>,
+}
+
 impl ActivePieceLockState {
     pub fn new(piece: ActivePiece, config: LockDelayConfig) -> Self {
         Self {
@@ -182,6 +192,23 @@ impl ActivePieceLockState {
         self.locked = true;
 
         Ok(positions)
+    }
+
+    /// Locks the piece into the board and clears all completed rows.
+    ///
+    /// The returned locked positions refer to the board before clearing.
+    /// Cleared row indices also refer to the board before clearing.
+    pub fn lock_into_board_and_clear_rows(
+        &mut self,
+        board: &mut RectangularBoard,
+    ) -> Result<PieceLockResult, ActivePieceLockError> {
+        let locked_positions = self.lock_into_board(board)?;
+        let cleared_rows = board.clear_full_rows();
+
+        Ok(PieceLockResult {
+            locked_positions,
+            cleared_rows,
+        })
     }
 
     fn update_after_successful_action(

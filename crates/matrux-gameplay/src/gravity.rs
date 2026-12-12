@@ -66,7 +66,7 @@ impl GravityTimer {
     ///
     /// Any time remaining after complete intervals is preserved.
     pub fn advance(&mut self, elapsed_ms: u64) -> u128 {
-        self.accumulated_ms += u128::from(elapsed_ms);
+        self.accumulated_ms = self.accumulated_ms.saturating_add(u128::from(elapsed_ms));
 
         let interval = u128::from(self.config.interval_ms);
         let steps = self.accumulated_ms / interval;

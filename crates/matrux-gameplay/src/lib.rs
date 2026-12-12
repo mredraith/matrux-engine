@@ -28,8 +28,8 @@ pub use gameplay_outcome::{DropDistances, GameplayOutcome, GameplayOutcomeError}
 
 mod game_session;
 pub use game_session::{
-    GameSession, GameSessionConfig, GameSessionConfigError, GameSessionSpawnError,
-    GameSessionStatus,
+    GameSession, GameSessionActionError, GameSessionConfig, GameSessionConfigError,
+    GameSessionSpawnError, GameSessionStatus, GameSessionUpdate, GameSessionUpdateError,
 };
 
 /// Errors that can occur when placing a piece.

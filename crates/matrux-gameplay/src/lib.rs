@@ -107,6 +107,59 @@ pub fn place_piece(
     Ok(())
 }
 
+/// A piece that is currently being controlled and has not been
+/// permanently placed on the board.
+pub struct ActivePiece {
+    shape: PieceShape,
+    origin: Position,
+}
+
+impl ActivePiece {
+    /// Creates an active piece at the specified board position.
+    ///
+    /// This does not modify the board or validate the initial position.
+    pub fn new(shape: PieceShape, origin: Position) -> Self {
+        Self { shape, origin }
+    }
+
+    /// Returns the piece's shape.
+    pub fn shape(&self) -> &PieceShape {
+        &self.shape
+    }
+
+    /// Returns the piece's current board position.
+    pub fn position(&self) -> &Position {
+        &self.origin
+    }
+
+    /// Attempts to move the piece by a relative offset.
+    ///
+    /// The position changes only if the entire piece can occupy
+    /// the destination without colliding or leaving the board.
+    pub fn try_move_by(
+        &mut self,
+        board: &RectangularBoard,
+        dx: i32,
+        dy: i32,
+    ) -> Result<(), PlacementError> {
+        let x = self.origin.x
+            .checked_add(dx)
+            .ok_or(PlacementError::CoordinateOverflow)?;
+
+        let y = self.origin.y
+            .checked_add(dy)
+            .ok_or(PlacementError::CoordinateOverflow)?;
+
+        let destination = Position::new(x, y);
+
+        can_place_piece(board, &self.shape, destination)?;
+
+        self.origin = destination;
+
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

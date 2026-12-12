@@ -10,6 +10,10 @@ pub use gravity::{
     GravityConfig, GravityConfigError, GravityTimer, GravityUpdateResult, apply_gravity,
 };
 
+mod lock_delay;
+
+pub use lock_delay::{LockDelayConfig, LockDelayConfigError, LockDelayTimer};
+
 /// Errors that can occur when placing a piece.
 #[derive(Debug)]
 pub enum PlacementError {
@@ -182,6 +186,26 @@ impl ActivePiece {
     /// Returns the piece's current board position.
     pub fn position(&self) -> &Position {
         &self.origin
+    }
+
+    /// Returns whether the piece cannot move down by one cell.
+    ///
+    /// This does not modify the piece or board.
+    pub fn is_grounded(&self, board: &RectangularBoard) -> Result<bool, PlacementError> {
+        match self.origin.y.checked_add(1) {
+            Some(_) => {}
+            None => return Ok(true),
+        }
+
+        match can_place_piece(
+            board,
+            &self.shape,
+            Position::new(self.origin.x, self.origin.y + 1),
+        ) {
+            Ok(()) => Ok(false),
+            Err(PlacementError::OutOfBounds(_)) | Err(PlacementError::Occupied(_)) => Ok(true),
+            Err(error) => Err(error),
+        }
     }
 
     /// Attempts to move the piece by a relative offset.

@@ -6,7 +6,9 @@ use matrux_spatial::{BoardError, Position, RectangularBoard};
 
 mod gravity;
 
-pub use gravity::{GravityConfig, GravityConfigError, GravityTimer};
+pub use gravity::{
+    GravityConfig, GravityConfigError, GravityTimer, GravityUpdateResult, apply_gravity,
+};
 
 /// Errors that can occur when placing a piece.
 #[derive(Debug)]

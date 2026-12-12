@@ -1,3 +1,6 @@
+use crate::{ActivePiece, PlacementError};
+use matrux_spatial::RectangularBoard;
+
 /// Configuration for automatic downward movement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GravityConfig {
@@ -88,6 +91,67 @@ impl GravityTimer {
     pub fn config(&self) -> GravityConfig {
         self.config
     }
+}
+
+/// Result of applying gravity to an active piece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GravityUpdateResult {
+    steps_attempted: u128,
+    steps_moved: u128,
+    blocked: bool,
+}
+
+impl GravityUpdateResult {
+    /// Number of downward movement attempts, including a blocked attempt.
+    pub fn steps_attempted(&self) -> u128 {
+        self.steps_attempted
+    }
+
+    /// Number of successful downward movements.
+    pub fn steps_moved(&self) -> u128 {
+        self.steps_moved
+    }
+
+    /// Whether the piece was unable to complete a downward movement.
+    pub fn blocked(&self) -> bool {
+        self.blocked
+    }
+}
+
+/// Advances gravity and applies the resulting downward movement attempts.
+///
+/// The board is not modified. A blocked piece remains active and is not
+/// automatically locked. Downward movement uses positive Y coordinates.
+pub fn apply_gravity(
+    board: &RectangularBoard,
+    piece: &mut ActivePiece,
+    timer: &mut GravityTimer,
+    elapsed_ms: u64,
+) -> Result<GravityUpdateResult, PlacementError> {
+    let steps_due = timer.advance(elapsed_ms);
+
+    let mut result = GravityUpdateResult {
+        steps_attempted: 0,
+        steps_moved: 0,
+        blocked: false,
+    };
+
+    for _ in 0..steps_due {
+        result.steps_attempted += 1;
+
+        match piece.try_move_by(board, 0, 1) {
+            Ok(()) => {
+                result.steps_moved += 1;
+            }
+            Err(PlacementError::OutOfBounds(_)) | Err(PlacementError::Occupied(_)) => {
+                result.blocked = true;
+                break;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+
+    Ok(result)
 }
 
 #[cfg(test)]

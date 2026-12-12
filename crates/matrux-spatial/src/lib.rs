@@ -115,6 +115,11 @@ impl RectangularBoard {
         self.cells.len()
     }
 
+    /// Returns whether every cell on the board is empty.
+    pub fn is_empty(&self) -> bool {
+        self.cells.iter().all(|cell| !cell.is_occupied())
+    }
+
     /// Returns whether a position is inside the board.
     pub fn contains(&self, position: Position) -> bool {
         position.x >= 0
@@ -374,5 +379,20 @@ mod tests {
                 assert!(!board.is_occupied(Position::new(x, y)).unwrap());
             }
         }
+    }
+
+    #[test]
+    fn detects_when_board_is_empty() {
+        let mut board = test_board();
+
+        assert!(board.is_empty());
+
+        board.occupy(Position::new(3, 5)).unwrap();
+
+        assert!(!board.is_empty());
+
+        board.clear_cell(Position::new(3, 5)).unwrap();
+
+        assert!(board.is_empty());
     }
 }

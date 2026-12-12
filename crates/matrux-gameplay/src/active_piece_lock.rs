@@ -1,7 +1,10 @@
 use matrux_pieces::{RotationDirection, RotationError, RotationPivot, RotationSystem};
 use matrux_spatial::{Position, RectangularBoard};
 
-use crate::{ActivePiece, LockDelayConfig, LockDelayTimer, PlacementError};
+use crate::{
+    ActivePiece, DropDistances, GameplayOutcome, GameplayOutcomeError, LineClear, LockDelayConfig,
+    LockDelayTimer, PlacementError,
+};
 
 /// Errors that can occur while managing an active piece's lock delay.
 #[derive(Debug)]
@@ -11,6 +14,7 @@ pub enum ActivePieceLockError {
     PieceExpired,
     PieceNotExpired,
     PieceAlreadyLocked,
+    GameplayOutcome(GameplayOutcomeError),
 }
 
 impl From<PlacementError> for ActivePieceLockError {
@@ -22,6 +26,12 @@ impl From<PlacementError> for ActivePieceLockError {
 impl From<RotationError> for ActivePieceLockError {
     fn from(error: RotationError) -> Self {
         Self::Rotation(error)
+    }
+}
+
+impl From<GameplayOutcomeError> for ActivePieceLockError {
+    fn from(error: GameplayOutcomeError) -> Self {
+        Self::GameplayOutcome(error)
     }
 }
 
@@ -209,6 +219,55 @@ impl ActivePieceLockState {
             locked_positions,
             cleared_rows,
         })
+    }
+
+    /// Locks the piece, clears completed rows, and creates a gameplay outcome.
+    ///
+    /// All board changes are staged on a clone. The original board and active
+    /// piece remain unchanged if placement or outcome validation fails.
+    pub fn lock_into_gameplay_outcome(
+        &mut self,
+        board: &mut RectangularBoard,
+        line_clear: Option<LineClear>,
+        perfect_clear: bool,
+        drop_distances: DropDistances,
+    ) -> Result<GameplayOutcome, ActivePieceLockError> {
+        if self.locked {
+            return Err(ActivePieceLockError::PieceAlreadyLocked);
+        }
+
+        if !self.timer.is_expired() {
+            return Err(ActivePieceLockError::PieceNotExpired);
+        }
+
+        // Perform all board modifications on a temporary copy.
+        let mut staged_board = board.clone();
+
+        let locked_positions = crate::board_positions(&self.piece.shape, self.piece.origin)?;
+
+        crate::place_piece(&mut staged_board, &self.piece.shape, self.piece.origin)?;
+
+        let cleared_rows = staged_board.clear_full_rows();
+
+        let lock_result = PieceLockResult {
+            locked_positions,
+            cleared_rows,
+        };
+
+        // Validate the outcome before committing any changes.
+        let outcome = GameplayOutcome::new(
+            lock_result,
+            &staged_board,
+            line_clear,
+            perfect_clear,
+            drop_distances,
+        )?;
+
+        // Commit only after every operation succeeds.
+        *board = staged_board;
+        self.locked = true;
+
+        Ok(outcome)
     }
 
     fn update_after_successful_action(

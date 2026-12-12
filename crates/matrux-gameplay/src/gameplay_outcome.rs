@@ -25,6 +25,7 @@ pub enum GameplayOutcomeError {
     UnexpectedLineClearClassification,
     LineClearCountMismatch { expected: u32, actual: usize },
     AlreadyScored,
+    PerfectClearWithoutLineClear,
 }
 
 impl std::fmt::Display for GameplayOutcomeError {
@@ -46,6 +47,9 @@ impl std::fmt::Display for GameplayOutcomeError {
             ),
             Self::AlreadyScored => {
                 write!(f, "This gameplay outcome has already been scored")
+            }
+            Self::PerfectClearWithoutLineClear => {
+                write!(f, "A Perfect Clear requires a line-clear classification")
             }
         }
     }
@@ -76,6 +80,9 @@ impl GameplayOutcome {
         perfect_clear: bool,
         drop_distances: DropDistances,
     ) -> Result<Self, GameplayOutcomeError> {
+        if perfect_clear && line_clear.is_none() {
+            return Err(GameplayOutcomeError::PerfectClearWithoutLineClear);
+        }
         let actual_rows = lock_result.cleared_rows.len();
 
         match line_clear {

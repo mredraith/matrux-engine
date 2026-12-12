@@ -33,6 +33,9 @@ pub use game_session::{
     GameSessionUpdateError,
 };
 
+mod piece_queue;
+pub use piece_queue::PieceQueue;
+
 /// Errors that can occur when placing a piece.
 #[derive(Debug)]
 pub enum PlacementError {

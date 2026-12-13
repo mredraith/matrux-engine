@@ -11,7 +11,7 @@ fn make_board() -> RectangularBoard {
 fn single_cell_piece(x: i32, y: i32) -> ActivePiece {
     let shape = PieceShape::new(vec![Position::new(0, 0)]).unwrap();
 
-    ActivePiece::new(shape, Position::new(x, y))
+    ActivePiece::new("test_piece", shape, Position::new(x, y))
 }
 
 fn grounded_square_piece(x: i32) -> ActivePiece {
@@ -23,7 +23,7 @@ fn grounded_square_piece(x: i32) -> ActivePiece {
     ])
     .unwrap();
 
-    ActivePiece::new(shape, Position::new(x, 18))
+    ActivePiece::new("test_piece", shape, Position::new(x, 18))
 }
 
 fn default_config() -> LockDelayConfig {
@@ -195,7 +195,7 @@ fn blocked_grounded_rotation_does_not_reset_lock_timer() {
     ])
     .unwrap();
 
-    let piece = ActivePiece::new(shape, Position::new(8, 18));
+    let piece = ActivePiece::new("test_piece", shape, Position::new(8, 18));
     let mut state = ActivePieceLockState::new(piece, default_config());
 
     state.advance(&board, 200).unwrap();

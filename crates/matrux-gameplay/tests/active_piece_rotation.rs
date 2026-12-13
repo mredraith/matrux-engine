@@ -34,7 +34,7 @@ fn create_rotation_system(direction: RotationDirection, kicks: Vec<Position>) ->
 #[test]
 fn rotates_active_piece_clockwise() {
     let board = create_board();
-    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
+    let mut piece = ActivePiece::new("test_piece", create_l_shape(), Position::new(2, 2));
 
     let rotated = piece
         .try_rotate(&board, create_pivot(), RotationDirection::Clockwise)
@@ -59,7 +59,7 @@ fn rejects_rotation_when_destination_is_occupied() {
     board.occupy(Position::new(3, 2)).unwrap();
 
     let original_shape = create_l_shape();
-    let mut piece = ActivePiece::new(original_shape.clone(), Position::new(2, 2));
+    let mut piece = ActivePiece::new("test_piece", original_shape.clone(), Position::new(2, 2));
 
     let rotated = piece
         .try_rotate(&board, create_pivot(), RotationDirection::Clockwise)
@@ -75,7 +75,7 @@ fn four_clockwise_rotations_restore_original_shape() {
     let board = create_board();
     let original_shape = create_l_shape();
 
-    let mut piece = ActivePiece::new(original_shape.clone(), Position::new(2, 2));
+    let mut piece = ActivePiece::new("test_piece", original_shape.clone(), Position::new(2, 2));
 
     for _ in 0..4 {
         let rotated = piece
@@ -95,7 +95,7 @@ fn uses_wall_kick_when_basic_rotation_is_blocked() {
     // Blocks the piece's destination at its original position.
     board.occupy(Position::new(3, 2)).unwrap();
 
-    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
+    let mut piece = ActivePiece::new("test_piece", create_l_shape(), Position::new(2, 2));
 
     let system = create_rotation_system(RotationDirection::Clockwise, vec![Position::new(-1, 0)]);
 
@@ -113,7 +113,7 @@ fn tries_wall_kicks_in_configured_order() {
 
     board.occupy(Position::new(3, 2)).unwrap();
 
-    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
+    let mut piece = ActivePiece::new("test_piece", create_l_shape(), Position::new(2, 2));
 
     let system = create_rotation_system(
         RotationDirection::Clockwise,
@@ -139,7 +139,7 @@ fn failed_wall_kicks_leave_piece_unchanged() {
     board.occupy(Position::new(4, 2)).unwrap();
 
     let original_shape = create_l_shape();
-    let mut piece = ActivePiece::new(original_shape.clone(), Position::new(2, 2));
+    let mut piece = ActivePiece::new("test_piece", original_shape.clone(), Position::new(2, 2));
 
     let system = create_rotation_system(
         RotationDirection::Clockwise,
@@ -158,7 +158,7 @@ fn failed_wall_kicks_leave_piece_unchanged() {
 #[test]
 fn successful_rotation_updates_orientation() {
     let board = create_board();
-    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
+    let mut piece = ActivePiece::new("test_piece", create_l_shape(), Position::new(2, 2));
 
     assert_eq!(piece.orientation(), PieceOrientation::Orientation0);
 
@@ -168,6 +168,7 @@ fn successful_rotation_updates_orientation() {
 
     assert!(rotated);
     assert_eq!(piece.orientation(), PieceOrientation::Orientation90);
+    assert_eq!(piece.piece_id(), "test_piece");
 }
 
 #[test]
@@ -175,7 +176,7 @@ fn failed_rotation_preserves_orientation() {
     let mut board = create_board();
     board.occupy(Position::new(3, 2)).unwrap();
 
-    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
+    let mut piece = ActivePiece::new("test_piece", create_l_shape(), Position::new(2, 2));
 
     let original_orientation = piece.orientation();
 
@@ -190,7 +191,7 @@ fn failed_rotation_preserves_orientation() {
 #[test]
 fn four_successful_rotations_restore_orientation() {
     let board = create_board();
-    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
+    let mut piece = ActivePiece::new("test_piece", create_l_shape(), Position::new(2, 2));
 
     for _ in 0..4 {
         let rotated = piece
@@ -206,7 +207,7 @@ fn four_successful_rotations_restore_orientation() {
 #[test]
 fn rejects_rotation_without_a_configured_transition() {
     let board = create_board();
-    let mut piece = ActivePiece::new(create_l_shape(), Position::new(2, 2));
+    let mut piece = ActivePiece::new("test_piece", create_l_shape(), Position::new(2, 2));
 
     let system = RotationSystem::new(vec![]).unwrap();
 

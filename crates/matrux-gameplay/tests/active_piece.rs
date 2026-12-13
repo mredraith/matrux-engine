@@ -20,15 +20,22 @@ fn make_square() -> PieceShape {
 
 #[test]
 fn creates_active_piece_at_position() {
-    let piece = ActivePiece::new(make_square(), Position::new(3, 4));
+    let piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
 
     assert_eq!(piece.position(), &Position::new(3, 4));
 }
 
 #[test]
+fn preserves_piece_id() {
+    let piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
+
+    assert_eq!(piece.piece_id(), "test_piece");
+}
+
+#[test]
 fn moves_piece_right() {
     let board = make_board();
-    let mut piece = ActivePiece::new(make_square(), Position::new(3, 4));
+    let mut piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
 
     piece.try_move_by(&board, 1, 0).unwrap();
 
@@ -38,7 +45,7 @@ fn moves_piece_right() {
 #[test]
 fn moves_piece_down() {
     let board = make_board();
-    let mut piece = ActivePiece::new(make_square(), Position::new(3, 4));
+    let mut piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
 
     piece.try_move_by(&board, 0, 1).unwrap();
 
@@ -48,7 +55,7 @@ fn moves_piece_down() {
 #[test]
 fn moves_piece_by_multiple_cells() {
     let board = make_board();
-    let mut piece = ActivePiece::new(make_square(), Position::new(3, 4));
+    let mut piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
 
     piece.try_move_by(&board, 2, 3).unwrap();
 
@@ -58,7 +65,7 @@ fn moves_piece_by_multiple_cells() {
 #[test]
 fn rejects_movement_outside_board() {
     let board = make_board();
-    let mut piece = ActivePiece::new(make_square(), Position::new(8, 4));
+    let mut piece = ActivePiece::new("test_piece", make_square(), Position::new(8, 4));
 
     let result = piece.try_move_by(&board, 1, 0);
 
@@ -72,7 +79,7 @@ fn rejects_movement_into_occupied_cell() {
     let mut board = make_board();
     board.occupy(Position::new(4, 4)).unwrap();
 
-    let mut piece = ActivePiece::new(make_square(), Position::new(2, 4));
+    let mut piece = ActivePiece::new("test_piece", make_square(), Position::new(2, 4));
 
     let result = piece.try_move_by(&board, 1, 0);
 
@@ -84,7 +91,7 @@ fn rejects_movement_into_occupied_cell() {
 #[test]
 fn rejected_movement_does_not_change_piece_position() {
     let board = make_board();
-    let mut piece = ActivePiece::new(make_square(), Position::new(8, 4));
+    let mut piece = ActivePiece::new("test_piece", make_square(), Position::new(8, 4));
 
     let original_position = Position::new(8, 4);
 
@@ -97,7 +104,7 @@ fn rejected_movement_does_not_change_piece_position() {
 fn active_piece_does_not_occupy_board_cells() {
     let board = make_board();
 
-    let _piece = ActivePiece::new(make_square(), Position::new(3, 4));
+    let _piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
 
     assert!(!board.is_occupied(Position::new(3, 4)).unwrap());
     assert!(!board.is_occupied(Position::new(4, 4)).unwrap());

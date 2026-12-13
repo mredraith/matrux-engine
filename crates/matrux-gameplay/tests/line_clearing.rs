@@ -11,7 +11,7 @@ fn create_board() -> RectangularBoard {
 
 fn create_piece(cells: Vec<Position>, origin: Position) -> ActivePiece {
     let shape = PieceShape::new(cells).unwrap();
-    ActivePiece::new(shape, origin)
+    ActivePiece::new("test_piece", shape, origin)
 }
 
 fn create_lock_state(piece: ActivePiece) -> ActivePieceLockState {
@@ -40,6 +40,7 @@ fn locking_piece_completes_and_clears_a_row() {
     );
 
     let mut state = create_lock_state(piece);
+    assert_eq!(state.piece().piece_id(), "test_piece");
     expire_piece(&mut state, &board);
 
     let result = state.lock_into_board_and_clear_rows(&mut board).unwrap();
@@ -148,6 +149,7 @@ fn locking_piece_creates_gameplay_outcome() {
     );
 
     let mut state = create_lock_state(piece);
+    assert_eq!(state.piece().piece_id(), "test_piece");
     expire_piece(&mut state, &board);
 
     let outcome = state

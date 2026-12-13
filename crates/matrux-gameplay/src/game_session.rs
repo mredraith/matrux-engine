@@ -2,10 +2,10 @@ use matrux_pieces::{PieceCatalog, PieceDefinition, RotationDirection, RotationSy
 use matrux_spatial::{BoardError, BoardSize, Position, RectangularBoard};
 
 use crate::{
-    ActivePieceLockError, ActivePieceLockState, DropDistances, GameplayOutcome,
+    ActivePieceLockError, ActivePieceLockState, DropDistances, GameplayEvent, GameplayOutcome,
     GameplayOutcomeError, GravityConfig, GravityTimer, LineClear, LockDelayConfig, LockDelayUpdate,
     PieceGenerationStrategy, PieceGenerator, PieceQueue, PlacementError, ScoreState, ScoringConfig,
-    SpawnError,
+    SessionEndReason, SpawnError,
 };
 
 /// Configuration shared by a gameplay session.
@@ -326,6 +326,7 @@ pub struct GameSession {
     status: GameSessionStatus,
     active_piece: Option<ActivePieceLockState>,
     piece_generation: Option<SessionPieceGeneration>,
+    events: Vec<GameplayEvent>,
 }
 
 impl GameSession {
@@ -343,6 +344,7 @@ impl GameSession {
             active_piece: None,
             config,
             piece_generation: None,
+            events: Vec::new(),
         })
     }
 
@@ -404,6 +406,7 @@ impl GameSession {
         match self.status {
             GameSessionStatus::ReadyToSpawn | GameSessionStatus::Active => {
                 self.status = GameSessionStatus::Paused;
+                self.events.push(GameplayEvent::SessionPaused);
                 Ok(())
             }
             status => Err(GameSessionPauseError::InvalidStatus(status)),
@@ -424,6 +427,7 @@ impl GameSession {
         } else {
             GameSessionStatus::ReadyToSpawn
         };
+        self.events.push(GameplayEvent::SessionResumed);
 
         Ok(())
     }
@@ -445,13 +449,24 @@ impl GameSession {
             Ok(piece) => piece,
             Err(error) => {
                 self.status = GameSessionStatus::GameOver;
+                self.events.push(GameplayEvent::SessionEnded {
+                    final_score: self.score.total_score(),
+                    reason: SessionEndReason::SpawnBlocked,
+                });
                 return Err(GameSessionSpawnError::Spawn(error));
             }
+        };
+
+        let spawned_event = GameplayEvent::PieceSpawned {
+            piece_id: piece.piece_id().to_owned(),
+            position: *piece.position(),
+            orientation: piece.orientation(),
         };
 
         self.gravity_timer.reset();
         self.active_piece = Some(ActivePieceLockState::new(piece, self.config.lock_delay()));
         self.status = GameSessionStatus::Active;
+        self.events.push(spawned_event);
 
         Ok(())
     }
@@ -488,8 +503,18 @@ impl GameSession {
             Ok(piece) => piece,
             Err(error) => {
                 self.status = GameSessionStatus::GameOver;
+                self.events.push(GameplayEvent::SessionEnded {
+                    final_score: self.score.total_score(),
+                    reason: SessionEndReason::SpawnBlocked,
+                });
                 return Err(GameSessionQueuedSpawnError::Spawn(error));
             }
+        };
+
+        let spawned_event = GameplayEvent::PieceSpawned {
+            piece_id: piece.piece_id().to_owned(),
+            position: *piece.position(),
+            orientation: piece.orientation(),
         };
 
         // Commit the successful spawn and update the generation queue.
@@ -509,6 +534,7 @@ impl GameSession {
         self.gravity_timer.reset();
         self.active_piece = Some(ActivePieceLockState::new(piece, self.config.lock_delay()));
         self.status = GameSessionStatus::Active;
+        self.events.push(spawned_event);
 
         Ok(())
     }
@@ -726,5 +752,10 @@ impl GameSession {
         self.piece_generation
             .as_ref()
             .map(|generation| &generation.catalog)
+    }
+
+    /// Returns and removes all events accumulated by the session.
+    pub fn drain_events(&mut self) -> Vec<GameplayEvent> {
+        std::mem::take(&mut self.events)
     }
 }

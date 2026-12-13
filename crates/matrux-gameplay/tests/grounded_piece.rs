@@ -19,7 +19,7 @@ fn make_square() -> PieceShape {
 #[test]
 fn piece_is_not_grounded_when_it_can_move_down() {
     let board = make_board();
-    let piece = ActivePiece::new(make_square(), Position::new(3, 4));
+    let piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
 
     assert!(!piece.is_grounded(&board).unwrap());
 }
@@ -27,7 +27,7 @@ fn piece_is_not_grounded_when_it_can_move_down() {
 #[test]
 fn piece_is_grounded_at_bottom_of_board() {
     let board = make_board();
-    let piece = ActivePiece::new(make_square(), Position::new(3, 18));
+    let piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 18));
 
     assert!(piece.is_grounded(&board).unwrap());
 }
@@ -35,7 +35,7 @@ fn piece_is_grounded_at_bottom_of_board() {
 #[test]
 fn piece_is_grounded_above_an_occupied_cell() {
     let mut board = make_board();
-    let piece = ActivePiece::new(make_square(), Position::new(3, 4));
+    let piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
 
     board.occupy(Position::new(3, 6)).unwrap();
 
@@ -45,7 +45,7 @@ fn piece_is_grounded_above_an_occupied_cell() {
 #[test]
 fn piece_is_not_grounded_when_obstacle_does_not_block_it() {
     let mut board = make_board();
-    let piece = ActivePiece::new(make_square(), Position::new(3, 4));
+    let piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
 
     board.occupy(Position::new(8, 8)).unwrap();
 
@@ -55,7 +55,7 @@ fn piece_is_not_grounded_when_obstacle_does_not_block_it() {
 #[test]
 fn grounded_check_does_not_modify_piece_position() {
     let board = make_board();
-    let piece = ActivePiece::new(make_square(), Position::new(3, 18));
+    let piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 18));
 
     let original_position = *piece.position();
 
@@ -69,7 +69,7 @@ fn treats_unrepresentable_downward_position_as_grounded() {
 
     let shape = PieceShape::new(vec![Position::new(0, 0)]).unwrap();
 
-    let piece = ActivePiece::new(shape, Position::new(0, i32::MAX));
+    let piece = ActivePiece::new("test_piece", shape, Position::new(0, i32::MAX));
 
     assert!(matches!(piece.is_grounded(&board), Ok(true)));
 }

@@ -26,6 +26,9 @@ pub use scoring::{LineClear, ScoreBreakdown, ScoreState, ScoringConfig, ScoringE
 mod gameplay_outcome;
 pub use gameplay_outcome::{DropDistances, GameplayOutcome, GameplayOutcomeError};
 
+mod gameplay_event;
+pub use gameplay_event::{GameplayEvent, SessionEndReason};
+
 mod game_session;
 pub use game_session::{
     GameSession, GameSessionActionError, GameSessionConfig, GameSessionConfigError,
@@ -169,7 +172,11 @@ pub fn spawn_piece(
 ) -> Result<ActivePiece, SpawnError> {
     can_place_piece(board, definition.shape(), origin).map_err(SpawnError::InvalidSpawnPosition)?;
 
-    Ok(ActivePiece::new(definition.shape().clone(), origin))
+    Ok(ActivePiece::new(
+        definition.id().to_owned(),
+        definition.shape().clone(),
+        origin,
+    ))
 }
 
 /// Places a piece on the board if every cell is valid.
@@ -196,22 +203,27 @@ pub fn place_piece(
 /// permanently placed on the board.
 #[derive(Clone)]
 pub struct ActivePiece {
+    piece_id: String,
     shape: PieceShape,
     origin: Position,
     orientation: PieceOrientation,
 }
 
 impl ActivePiece {
-    /// Creates an active piece at the specified board position.
-    ///
-    /// This does not modify the board or validate the initial position.
-    pub fn new(shape: PieceShape, origin: Position) -> Self {
+    pub fn new(piece_id: impl Into<String>, shape: PieceShape, origin: Position) -> Self {
         Self {
+            piece_id: piece_id.into(),
             shape,
             origin,
             orientation: PieceOrientation::Orientation0,
         }
     }
+
+    pub fn piece_id(&self) -> &str {
+        &self.piece_id
+    }
+
+    // Keep the existing methods below this point unchanged.
 
     /// Returns the piece's shape.
     pub fn shape(&self) -> &PieceShape {
@@ -458,6 +470,7 @@ mod tests {
 
         let piece = spawn_piece(&board, &definition, Position::new(3, 4)).unwrap();
 
+        assert_eq!(piece.piece_id(), "test_piece");
         assert_eq!(*piece.position(), Position::new(3, 4));
         assert_eq!(piece.shape().cell_count(), 4);
         assert_eq!(piece.orientation(), PieceOrientation::Orientation0);

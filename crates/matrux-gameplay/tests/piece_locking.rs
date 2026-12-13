@@ -11,7 +11,7 @@ fn create_board() -> RectangularBoard {
 fn create_piece() -> ActivePiece {
     let shape = PieceShape::new(vec![Position::new(0, 0), Position::new(1, 0)]).unwrap();
 
-    ActivePiece::new(shape, Position::new(4, 19))
+    ActivePiece::new("test_piece", shape, Position::new(4, 19))
 }
 
 fn create_lock_state() -> ActivePieceLockState {
@@ -41,6 +41,8 @@ fn locks_expired_piece_into_board() {
     let mut state = create_lock_state();
 
     expire_piece(&mut state, &board);
+
+    assert_eq!(state.piece().piece_id(), "test_piece");
 
     let positions = state.lock_into_board(&mut board).unwrap();
 
@@ -73,7 +75,7 @@ fn rejects_locking_piece_outside_board() {
 
     let shape = PieceShape::new(vec![Position::new(0, 0), Position::new(1, 0)]).unwrap();
 
-    let piece = ActivePiece::new(shape, Position::new(9, 19));
+    let piece = ActivePiece::new("test_piece", shape, Position::new(9, 19));
 
     let mut state = ActivePieceLockState::new(piece, LockDelayConfig::new(500, 3).unwrap());
 

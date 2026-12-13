@@ -1,10 +1,12 @@
 use matrux_gameplay::{
     DropDistances, GameSession, GameSessionConfig, GameSessionLockError,
     GameSessionPieceGenerationConfigError, GameSessionQueuedSpawnError, GameSessionSpawnError,
-    GameSessionStatus, GameSessionUpdateError, GravityConfig, LineClear, LockDelayConfig,
-    LockDelayUpdate, PieceGenerationStrategy, ScoringConfig, SeededRng, SpawnError,
+    GameSessionStatus, GameSessionUpdateError, GameplayEvent, GravityConfig, LineClear,
+    LockDelayConfig, LockDelayUpdate, PieceGenerationStrategy, ScoringConfig, SeededRng,
+    SessionEndReason, SpawnError,
 };
-use matrux_pieces::{PieceCatalog, PieceDefinition, PieceShape};
+use matrux_pieces::{PieceCatalog, PieceDefinition, PieceOrientation, PieceShape};
+
 use matrux_spatial::{BoardSize, Position};
 
 fn make_config() -> GameSessionConfig {
@@ -114,6 +116,7 @@ fn successfully_spawns_piece() {
     let active_piece = session.active_piece().unwrap();
 
     assert_eq!(active_piece.piece().position(), &Position::new(3, 4));
+    assert_eq!(active_piece.piece().piece_id(), "square");
 }
 
 #[test]
@@ -169,6 +172,7 @@ fn rejects_second_spawn_while_piece_is_active() {
         session.active_piece().unwrap().piece().position(),
         &Position::new(3, 4)
     );
+    assert_eq!(session.active_piece().unwrap().piece().piece_id(), "square");
 }
 
 #[test]
@@ -792,4 +796,121 @@ fn update_treats_coordinate_overflow_as_blocked_gravity() {
         session.active_piece().unwrap().piece().position(),
         &Position::new(4, i32::MAX)
     );
+}
+
+#[test]
+fn direct_spawn_emits_piece_spawned_event() {
+    let mut session = make_session();
+    let definition = make_definition();
+    let position = Position::new(3, 4);
+
+    session.spawn_piece(&definition, position).unwrap();
+
+    assert_eq!(
+        session.drain_events(),
+        vec![GameplayEvent::PieceSpawned {
+            piece_id: "square".to_owned(),
+            position,
+            orientation: PieceOrientation::Orientation0,
+        }]
+    );
+}
+
+#[test]
+fn queued_spawn_emits_piece_spawned_event() {
+    let mut session = make_generated_session(&["square", "other"], 2).unwrap();
+    let position = Position::new(3, 4);
+
+    session.spawn_next_piece(position).unwrap();
+
+    assert_eq!(
+        session.drain_events(),
+        vec![GameplayEvent::PieceSpawned {
+            piece_id: "square".to_owned(),
+            position,
+            orientation: PieceOrientation::Orientation0,
+        }]
+    );
+}
+
+#[test]
+fn failed_direct_spawn_emits_session_ended_event_with_current_score() {
+    let mut session = make_expired_session();
+
+    session
+        .lock_active_piece(None, false, DropDistances::new(2, 3))
+        .unwrap();
+
+    assert_eq!(session.score().total_score(), 8);
+
+    // Discard events from the successful spawn and lock.
+    session.drain_events();
+
+    let definition = make_definition();
+    let result = session.spawn_piece(&definition, Position::new(9, 4));
+
+    assert!(matches!(
+        result,
+        Err(GameSessionSpawnError::Spawn(
+            SpawnError::InvalidSpawnPosition(_)
+        ))
+    ));
+
+    assert_eq!(session.status(), GameSessionStatus::GameOver);
+    assert_eq!(
+        session.drain_events(),
+        vec![GameplayEvent::SessionEnded {
+            final_score: 8,
+            reason: SessionEndReason::SpawnBlocked,
+        }]
+    );
+}
+
+#[test]
+fn failed_queued_spawn_emits_session_ended_without_consuming_queue_entry() {
+    let mut session = make_generated_session(&["square", "other"], 2).unwrap();
+
+    let result = session.spawn_next_piece(Position::new(9, 0));
+
+    assert!(matches!(
+        result,
+        Err(GameSessionQueuedSpawnError::Spawn(
+            SpawnError::InvalidSpawnPosition(_)
+        ))
+    ));
+
+    assert_eq!(session.status(), GameSessionStatus::GameOver);
+    assert_eq!(session.piece_queue().unwrap().front(), Some("square"));
+
+    assert_eq!(
+        session.drain_events(),
+        vec![GameplayEvent::SessionEnded {
+            final_score: 0,
+            reason: SessionEndReason::SpawnBlocked,
+        }]
+    );
+}
+
+#[test]
+fn rejected_spawn_attempts_emit_no_events() {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    session
+        .spawn_piece(&definition, Position::new(3, 4))
+        .unwrap();
+
+    // Remove the successful spawn event before testing the rejected attempt.
+    session.drain_events();
+
+    let result = session.spawn_piece(&definition, Position::new(5, 4));
+
+    assert!(matches!(
+        result,
+        Err(GameSessionSpawnError::InvalidStatus(
+            GameSessionStatus::Active
+        ))
+    ));
+
+    assert!(session.drain_events().is_empty());
 }

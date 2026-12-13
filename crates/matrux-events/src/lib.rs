@@ -1,14 +1,5 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+//! Event infrastructure for the Matrux Engine workspace.
+//!
+//! This crate provides generic event-related abstractions and delivery
+//! infrastructure. Events describing specific gameplay actions belong in
+//! the gameplay crate that owns those actions.

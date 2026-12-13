@@ -655,10 +655,10 @@ impl GameSession {
     }
 
     /// Locks the expired active piece, processes its gameplay outcome,
-    /// and updates the session score.
+    /// updates the session score, and publishes the resulting events.
     ///
-    /// Board, score, and session state are committed only after locking,
-    /// outcome validation, and scoring have all succeeded.
+    /// Board, score, session state, and events are committed only after
+    /// locking, outcome validation, and scoring have all succeeded.
     pub fn lock_active_piece(
         &mut self,
         line_clear: Option<LineClear>,
@@ -676,6 +676,8 @@ impl GameSession {
             .as_ref()
             .cloned()
             .ok_or(GameSessionLockError::NoActivePiece)?;
+
+        let piece_id = staged_active_piece.piece().piece_id().to_owned();
 
         // Stage board modifications independently of the session board.
         let mut staged_board = self.board.clone();
@@ -696,11 +698,40 @@ impl GameSession {
             u64::from(self.level),
         )?;
 
+        // Prepare event data before committing session state.
+        let locked_positions = outcome.lock_result().locked_positions.clone();
+        let cleared_rows = outcome.lock_result().cleared_rows.clone();
+
+        let score_breakdown = outcome
+            .score()
+            .expect("successfully scored outcome must contain a score breakdown");
+
+        let total_score = staged_score.total_score();
+
         // Commit only after every operation succeeds.
         self.board = staged_board;
         self.score = staged_score;
         self.active_piece = None;
         self.status = GameSessionStatus::ReadyToSpawn;
+
+        // Publish events only after the state transition is committed.
+        self.events.push(GameplayEvent::PieceLocked {
+            piece_id: piece_id.clone(),
+            locked_positions,
+        });
+
+        if !cleared_rows.is_empty() {
+            self.events.push(GameplayEvent::LinesCleared {
+                piece_id: piece_id.clone(),
+                cleared_rows,
+            });
+        }
+
+        self.events.push(GameplayEvent::PieceScored {
+            piece_id,
+            breakdown: score_breakdown,
+            total_score,
+        });
 
         Ok(outcome)
     }

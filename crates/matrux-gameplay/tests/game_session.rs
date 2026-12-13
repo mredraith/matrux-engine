@@ -914,3 +914,146 @@ fn rejected_spawn_attempts_emit_no_events() {
 
     assert!(session.drain_events().is_empty());
 }
+
+#[test]
+fn successful_lock_emits_piece_locked_and_piece_scored_events() {
+    let mut session = make_expired_session();
+
+    // Discard the PieceSpawned event.
+    session.drain_events();
+
+    let outcome = session
+        .lock_active_piece(None, false, DropDistances::default())
+        .unwrap();
+
+    let expected_positions = vec![
+        Position::new(3, 18),
+        Position::new(4, 18),
+        Position::new(3, 19),
+        Position::new(4, 19),
+    ];
+
+    let expected_score = outcome.score().unwrap();
+
+    assert_eq!(
+        session.drain_events(),
+        vec![
+            GameplayEvent::PieceLocked {
+                piece_id: "square".to_owned(),
+                locked_positions: expected_positions,
+            },
+            GameplayEvent::PieceScored {
+                piece_id: "square".to_owned(),
+                breakdown: expected_score,
+                total_score: 0,
+            },
+        ]
+    );
+}
+
+#[test]
+fn failed_lock_emits_no_success_events() {
+    let mut session = make_expired_session();
+
+    // Discard the PieceSpawned event.
+    session.drain_events();
+
+    let result =
+        session.lock_active_piece(Some(LineClear::Single), false, DropDistances::default());
+
+    assert!(result.is_err());
+    assert!(session.drain_events().is_empty());
+    assert_eq!(session.status(), GameSessionStatus::Active);
+    assert!(session.active_piece().is_some());
+    assert!(session.board().is_empty());
+}
+
+#[test]
+fn successful_lock_emits_lines_cleared_event_in_correct_order() {
+    let mut session = make_session();
+
+    let horizontal_shape = PieceShape::new((0..10).map(|x| Position::new(x, 0)).collect()).unwrap();
+
+    let definition =
+        PieceDefinition::new("horizontal", "Horizontal Bar", horizontal_shape).unwrap();
+
+    session
+        .spawn_piece(&definition, Position::new(0, 19))
+        .unwrap();
+
+    session.drain_events();
+    session.update(500).unwrap();
+
+    let outcome = session
+        .lock_active_piece(Some(LineClear::Single), false, DropDistances::default())
+        .unwrap();
+
+    assert_eq!(outcome.lock_result().cleared_rows, vec![19]);
+
+    let events = session.drain_events();
+
+    assert!(matches!(
+        events.as_slice(),
+        [
+            GameplayEvent::PieceLocked { piece_id, .. },
+            GameplayEvent::LinesCleared {
+                piece_id: cleared_piece_id,
+                cleared_rows,
+            },
+            GameplayEvent::PieceScored {
+                piece_id: scored_piece_id,
+                ..
+            }
+        ] if piece_id == "horizontal"
+            && cleared_piece_id == "horizontal"
+            && cleared_rows == &vec![19]
+            && scored_piece_id == "horizontal"
+    ));
+}
+
+#[test]
+fn pause_and_resume_emit_events_in_order() {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    session
+        .spawn_piece(&definition, Position::new(3, 4))
+        .unwrap();
+
+    session.drain_events();
+
+    session.pause().unwrap();
+    session.resume().unwrap();
+
+    assert_eq!(
+        session.drain_events(),
+        vec![GameplayEvent::SessionPaused, GameplayEvent::SessionResumed,]
+    );
+
+    assert_eq!(session.status(), GameSessionStatus::Active);
+}
+
+#[test]
+fn rejected_pause_and_resume_emit_no_events() {
+    let mut session = make_session();
+
+    // A new session is ReadyToSpawn, so resuming is invalid.
+    assert!(session.resume().is_err());
+
+    // Pause succeeds once.
+    session.pause().unwrap();
+
+    // A second pause is invalid.
+    assert!(session.pause().is_err());
+
+    // Resume succeeds once.
+    session.resume().unwrap();
+
+    // A second resume is invalid.
+    assert!(session.resume().is_err());
+
+    assert_eq!(
+        session.drain_events(),
+        vec![GameplayEvent::SessionPaused, GameplayEvent::SessionResumed,]
+    );
+}

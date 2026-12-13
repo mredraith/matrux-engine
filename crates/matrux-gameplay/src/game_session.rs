@@ -190,6 +190,7 @@ impl From<SpawnError> for GameSessionSpawnError {
 /// Errors produced when performing an action on the active piece.
 #[derive(Debug)]
 pub enum GameSessionActionError {
+    InvalidStatus(GameSessionStatus),
     NoActivePiece,
     Piece(ActivePieceLockError),
 }
@@ -197,6 +198,12 @@ pub enum GameSessionActionError {
 impl std::fmt::Display for GameSessionActionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InvalidStatus(status) => {
+                write!(
+                    f,
+                    "cannot perform an active piece action while the session is {status:?}"
+                )
+            }
             Self::NoActivePiece => write!(f, "there is no active piece"),
             Self::Piece(error) => write!(f, "active piece action failed: {error:?}"),
         }
@@ -243,12 +250,16 @@ impl GameSessionUpdate {
 pub enum GameSessionUpdateError {
     NoActivePiece,
     Piece(ActivePieceLockError),
+    InvalidStatus(GameSessionStatus),
 }
 
 impl std::fmt::Display for GameSessionUpdateError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoActivePiece => write!(f, "there is no active piece"),
+            Self::InvalidStatus(status) => {
+                write!(f, "cannot update the session while it is {status:?}")
+            }
             Self::Piece(error) => write!(f, "session update failed: {error:?}"),
         }
     }
@@ -481,23 +492,23 @@ impl GameSession {
             }
         };
 
-        // Commit the successful spawn.
-        self.gravity_timer.reset();
-        self.active_piece = Some(ActivePieceLockState::new(piece, self.config.lock_delay()));
-        self.status = GameSessionStatus::Active;
-
-        // Consume the spawned ID and replenish the queue.
+        // Commit the successful spawn and update the generation queue.
         let generation = self
             .piece_generation
             .as_mut()
-            .expect("generation state was checked before spawning");
+            .ok_or(GameSessionQueuedSpawnError::GenerationNotConfigured)?;
 
         generation.queue.pop();
 
         let missing_entries = generation.queue_size - generation.queue.len();
+
         generation
             .generator
             .fill_queue(&mut generation.queue, missing_entries);
+
+        self.gravity_timer.reset();
+        self.active_piece = Some(ActivePieceLockState::new(piece, self.config.lock_delay()));
+        self.status = GameSessionStatus::Active;
 
         Ok(())
     }
@@ -509,7 +520,7 @@ impl GameSession {
         dy: i32,
     ) -> Result<(), GameSessionActionError> {
         if self.status != GameSessionStatus::Active {
-            return Err(GameSessionActionError::NoActivePiece);
+            return Err(GameSessionActionError::InvalidStatus(self.status));
         }
 
         let active_piece = self
@@ -529,7 +540,7 @@ impl GameSession {
         direction: RotationDirection,
     ) -> Result<bool, GameSessionActionError> {
         if self.status != GameSessionStatus::Active {
-            return Err(GameSessionActionError::NoActivePiece);
+            return Err(GameSessionActionError::InvalidStatus(self.status));
         }
 
         let active_piece = self
@@ -548,7 +559,7 @@ impl GameSession {
     /// A piece that expires remains active until it is explicitly locked.
     pub fn update(&mut self, elapsed_ms: u64) -> Result<GameSessionUpdate, GameSessionUpdateError> {
         if self.status != GameSessionStatus::Active {
-            return Err(GameSessionUpdateError::NoActivePiece);
+            return Err(GameSessionUpdateError::InvalidStatus(self.status));
         }
 
         let board = &self.board;
@@ -632,15 +643,18 @@ impl GameSession {
             return Err(GameSessionLockError::InvalidStatus(self.status));
         }
 
-        let active_piece = self
+        // Clone the active piece state so a failed operation cannot
+        // leave the session's actual active piece locked.
+        let mut staged_active_piece = self
             .active_piece
-            .as_mut()
+            .as_ref()
+            .cloned()
             .ok_or(GameSessionLockError::NoActivePiece)?;
 
         // Stage board modifications independently of the session board.
         let mut staged_board = self.board.clone();
 
-        let mut outcome = active_piece.lock_into_gameplay_outcome(
+        let mut outcome = staged_active_piece.lock_into_gameplay_outcome(
             &mut staged_board,
             line_clear,
             perfect_clear,

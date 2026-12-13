@@ -194,7 +194,9 @@ fn update_rejects_session_without_active_piece() {
 
     assert!(matches!(
         session.update(100),
-        Err(GameSessionUpdateError::NoActivePiece)
+        Err(GameSessionUpdateError::InvalidStatus(
+            GameSessionStatus::ReadyToSpawn
+        ))
     ));
 }
 

@@ -194,6 +194,7 @@ pub fn place_piece(
 
 /// A piece that is currently being controlled and has not been
 /// permanently placed on the board.
+#[derive(Clone)]
 pub struct ActivePiece {
     shape: PieceShape,
     origin: Position,

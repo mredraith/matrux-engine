@@ -48,6 +48,7 @@ pub enum LockDelayUpdate {
 ///
 /// This type manages movement-related lock resets and reports when
 /// the piece is ready to be locked into the board.
+#[derive(Clone)]
 pub struct ActivePieceLockState {
     piece: ActivePiece,
     timer: LockDelayTimer,

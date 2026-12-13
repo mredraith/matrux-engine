@@ -29,8 +29,9 @@ pub use gameplay_outcome::{DropDistances, GameplayOutcome, GameplayOutcomeError}
 mod game_session;
 pub use game_session::{
     GameSession, GameSessionActionError, GameSessionConfig, GameSessionConfigError,
-    GameSessionLockError, GameSessionPieceGenerationConfigError, GameSessionQueuedSpawnError,
-    GameSessionSpawnError, GameSessionStatus, GameSessionUpdate, GameSessionUpdateError,
+    GameSessionLockError, GameSessionPauseError, GameSessionPieceGenerationConfigError,
+    GameSessionQueuedSpawnError, GameSessionSpawnError, GameSessionStatus, GameSessionUpdate,
+    GameSessionUpdateError,
 };
 
 mod piece_queue;

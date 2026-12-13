@@ -610,3 +610,151 @@ fn failed_generated_spawn_enters_game_over_without_consuming_queue_entry() {
 
     assert_eq!(session.piece_queue().unwrap().front(), Some("square"));
 }
+
+#[test]
+fn pauses_and_resumes_session_before_first_spawn() {
+    let mut session = make_session();
+
+    session.pause().unwrap();
+
+    assert_eq!(session.status(), GameSessionStatus::Paused);
+    assert!(session.active_piece().is_none());
+
+    session.resume().unwrap();
+
+    assert_eq!(session.status(), GameSessionStatus::ReadyToSpawn);
+}
+
+#[test]
+fn pauses_and_resumes_active_piece() {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    session
+        .spawn_piece(&definition, Position::new(3, 4))
+        .unwrap();
+
+    session.pause().unwrap();
+
+    assert_eq!(session.status(), GameSessionStatus::Paused);
+    assert!(session.active_piece().is_some());
+
+    session.resume().unwrap();
+
+    assert_eq!(session.status(), GameSessionStatus::Active);
+    assert_eq!(
+        session.active_piece().unwrap().piece().position(),
+        &Position::new(3, 4)
+    );
+}
+
+#[test]
+fn pausing_preserves_gravity_timer() {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    session
+        .spawn_piece(&definition, Position::new(3, 4))
+        .unwrap();
+
+    session.update(400).unwrap();
+
+    let remaining_before_pause = session.gravity_timer().remaining_ms();
+
+    session.pause().unwrap();
+
+    assert_eq!(
+        session.gravity_timer().remaining_ms(),
+        remaining_before_pause
+    );
+
+    session.resume().unwrap();
+
+    assert_eq!(
+        session.gravity_timer().remaining_ms(),
+        remaining_before_pause
+    );
+}
+
+#[test]
+fn pausing_preserves_lock_delay_timer() {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    session
+        .spawn_piece(&definition, Position::new(3, 18))
+        .unwrap();
+
+    session.update(200).unwrap();
+
+    let accumulated_before_pause = session
+        .active_piece()
+        .unwrap()
+        .lock_timer()
+        .accumulated_ms();
+
+    session.pause().unwrap();
+
+    assert_eq!(
+        session
+            .active_piece()
+            .unwrap()
+            .lock_timer()
+            .accumulated_ms(),
+        accumulated_before_pause
+    );
+
+    session.resume().unwrap();
+
+    assert_eq!(
+        session
+            .active_piece()
+            .unwrap()
+            .lock_timer()
+            .accumulated_ms(),
+        accumulated_before_pause
+    );
+}
+
+#[test]
+fn rejects_pausing_already_paused_session() {
+    let mut session = make_session();
+
+    session.pause().unwrap();
+
+    assert!(matches!(
+        session.pause(),
+        Err(matrux_gameplay::GameSessionPauseError::InvalidStatus(
+            GameSessionStatus::Paused
+        ))
+    ));
+}
+
+#[test]
+fn rejects_resuming_session_that_is_not_paused() {
+    let mut session = make_session();
+
+    assert!(matches!(
+        session.resume(),
+        Err(matrux_gameplay::GameSessionPauseError::InvalidStatus(
+            GameSessionStatus::ReadyToSpawn
+        ))
+    ));
+}
+
+#[test]
+fn rejects_pausing_game_over_session() {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    let _ = session.spawn_piece(&definition, Position::new(9, 4));
+
+    assert_eq!(session.status(), GameSessionStatus::GameOver);
+
+    assert!(matches!(
+        session.pause(),
+        Err(matrux_gameplay::GameSessionPauseError::InvalidStatus(
+            GameSessionStatus::GameOver
+        ))
+    ));
+}

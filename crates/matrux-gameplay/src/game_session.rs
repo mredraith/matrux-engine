@@ -143,6 +143,24 @@ pub enum GameSessionStatus {
     GameOver,
 }
 
+/// Errors produced when pausing or resuming a gameplay session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameSessionPauseError {
+    InvalidStatus(GameSessionStatus),
+}
+
+impl std::fmt::Display for GameSessionPauseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidStatus(status) => {
+                write!(f, "cannot pause or resume a session while it is {status:?}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for GameSessionPauseError {}
+
 /// Errors produced when spawning a piece in a session.
 #[derive(Debug)]
 pub enum GameSessionSpawnError {
@@ -365,6 +383,38 @@ impl GameSession {
         });
 
         Ok(session)
+    }
+
+    /// Pauses the session without changing its active piece or timers.
+    ///
+    /// Sessions in the ReadyToSpawn and Active states can be paused.
+    /// A paused session must be resumed before gameplay can continue.
+    pub fn pause(&mut self) -> Result<(), GameSessionPauseError> {
+        match self.status {
+            GameSessionStatus::ReadyToSpawn | GameSessionStatus::Active => {
+                self.status = GameSessionStatus::Paused;
+                Ok(())
+            }
+            status => Err(GameSessionPauseError::InvalidStatus(status)),
+        }
+    }
+
+    /// Resumes a paused session.
+    ///
+    /// The previous state is inferred from whether an active piece exists.
+    /// Timers are preserved and do not advance while the session is paused.
+    pub fn resume(&mut self) -> Result<(), GameSessionPauseError> {
+        if self.status != GameSessionStatus::Paused {
+            return Err(GameSessionPauseError::InvalidStatus(self.status));
+        }
+
+        self.status = if self.active_piece.is_some() {
+            GameSessionStatus::Active
+        } else {
+            GameSessionStatus::ReadyToSpawn
+        };
+
+        Ok(())
     }
 
     /// Spawns a piece at the specified board position.

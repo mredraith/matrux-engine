@@ -143,7 +143,9 @@ pub fn apply_gravity(
             Ok(()) => {
                 result.steps_moved += 1;
             }
-            Err(PlacementError::OutOfBounds(_)) | Err(PlacementError::Occupied(_)) => {
+            Err(PlacementError::OutOfBounds(_))
+            | Err(PlacementError::Occupied(_))
+            | Err(PlacementError::CoordinateOverflow) => {
                 result.blocked = true;
                 break;
             }

@@ -111,3 +111,29 @@ fn preserves_partial_time_after_gravity_update() {
     assert_eq!(second.steps_moved(), 1);
     assert_eq!(*piece.position(), Position::new(4, 5));
 }
+
+#[test]
+fn treats_coordinate_overflow_as_blocked_gravity() {
+    let board = make_board();
+
+    // The local coordinate offsets the large origin so that the
+    // piece occupies a valid board cell at spawn time.
+    let definition = PieceDefinition::new(
+        "overflow_piece",
+        "Overflow Piece",
+        PieceShape::new(vec![Position::new(0, i32::MIN + 1)]).unwrap(),
+    )
+    .unwrap();
+
+    let mut piece = spawn_piece(&board, &definition, Position::new(4, i32::MAX)).unwrap();
+
+    let mut timer = make_timer(1000);
+
+    let result = apply_gravity(&board, &mut piece, &mut timer, 1000).unwrap();
+
+    assert_eq!(result.steps_attempted(), 1);
+    assert_eq!(result.steps_moved(), 0);
+    assert!(result.blocked());
+
+    assert_eq!(*piece.position(), Position::new(4, i32::MAX));
+}

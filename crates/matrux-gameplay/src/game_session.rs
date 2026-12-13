@@ -586,7 +586,9 @@ impl GameSession {
                         gravity_steps_moved += 1;
                     }
                     Err(ActivePieceLockError::Placement(
-                        PlacementError::OutOfBounds(_) | PlacementError::Occupied(_),
+                        PlacementError::OutOfBounds(_)
+                        | PlacementError::Occupied(_)
+                        | PlacementError::CoordinateOverflow,
                     )) => {
                         // A blocked gravity step leaves the piece in place.
                     }

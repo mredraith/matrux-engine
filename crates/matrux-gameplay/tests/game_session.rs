@@ -758,3 +758,36 @@ fn rejects_pausing_game_over_session() {
         ))
     ));
 }
+
+#[test]
+fn update_treats_coordinate_overflow_as_blocked_gravity() {
+    let config = make_config_with_lock_delay(2000);
+    let mut session = GameSession::new(BoardSize::new(10, 20).unwrap(), config).unwrap();
+
+    let definition = PieceDefinition::new(
+        "overflow_piece",
+        "Overflow Piece",
+        PieceShape::new(vec![Position::new(0, i32::MIN + 1)]).unwrap(),
+    )
+    .unwrap();
+
+    session
+        .spawn_piece(&definition, Position::new(4, i32::MAX))
+        .unwrap();
+
+    let update = session.update(1000).unwrap();
+
+    assert_eq!(update.gravity_steps_attempted(), 1);
+    assert_eq!(update.gravity_steps_moved(), 0);
+    assert!(update.grounded());
+
+    assert_eq!(
+        update.lock_delay(),
+        LockDelayUpdate::Waiting { remaining_ms: 1000 }
+    );
+
+    assert_eq!(
+        session.active_piece().unwrap().piece().position(),
+        &Position::new(4, i32::MAX)
+    );
+}

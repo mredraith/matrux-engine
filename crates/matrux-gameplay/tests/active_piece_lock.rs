@@ -5,7 +5,7 @@ use matrux_spatial::{BoardSize, Position, RectangularBoard};
 use matrux_pieces::{RotationDirection, RotationPivot};
 
 fn make_board() -> RectangularBoard {
-    RectangularBoard::new(BoardSize::new(10, 20).unwrap())
+    RectangularBoard::new(BoardSize::new(10, 20).unwrap()).unwrap()
 }
 
 fn single_cell_piece(x: i32, y: i32) -> ActivePiece {

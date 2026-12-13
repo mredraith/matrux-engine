@@ -22,7 +22,7 @@ fn make_config_with_lock_delay(lock_delay_ms: u64) -> GameSessionConfig {
 }
 
 fn make_session() -> GameSession {
-    GameSession::new(BoardSize::new(10, 20).unwrap(), make_config())
+    GameSession::new(BoardSize::new(10, 20).unwrap(), make_config()).unwrap()
 }
 
 fn make_square() -> PieceShape {
@@ -295,7 +295,7 @@ fn update_accumulates_lock_delay_for_grounded_piece() {
 #[test]
 fn update_reports_blocked_gravity() {
     let config = make_config_with_lock_delay(2000);
-    let mut session = GameSession::new(BoardSize::new(10, 20).unwrap(), config);
+    let mut session = GameSession::new(BoardSize::new(10, 20).unwrap(), config).unwrap();
     let definition = make_definition();
 
     session

@@ -29,11 +29,22 @@ pub struct BoardSize {
 impl BoardSize {
     /// Creates a board size.
     ///
-    /// Both dimensions must be greater than zero.
+    /// Both dimensions must be greater than zero, fit the coordinate range
+    /// supported by `Position`, and have a cell count that fits in `usize`.
     pub fn new(width: usize, height: usize) -> Result<Self, BoardError> {
         if width == 0 || height == 0 {
             return Err(BoardError::ZeroDimension);
         }
+
+        let max_dimension = i32::MAX as usize + 1;
+
+        if width > max_dimension || height > max_dimension {
+            return Err(BoardError::DimensionExceedsCoordinateRange);
+        }
+
+        width
+            .checked_mul(height)
+            .ok_or(BoardError::CellCountOverflow)?;
 
         Ok(Self { width, height })
     }
@@ -64,6 +75,9 @@ impl Cell {
 pub enum BoardError {
     ZeroDimension,
     OutOfBounds { position: Position, size: BoardSize },
+    DimensionExceedsCoordinateRange,
+    CellCountOverflow,
+    AllocationFailed,
 }
 
 impl std::fmt::Display for BoardError {
@@ -82,6 +96,15 @@ impl std::fmt::Display for BoardError {
                     size.height()
                 )
             }
+            BoardError::DimensionExceedsCoordinateRange => {
+                write!(f, "Board dimensions exceed the supported coordinate range")
+            }
+            BoardError::CellCountOverflow => {
+                write!(f, "Board cell count exceeds the supported allocation size")
+            }
+            BoardError::AllocationFailed => {
+                write!(f, "Unable to allocate memory for the board")
+            }
         }
     }
 }
@@ -97,13 +120,24 @@ pub struct RectangularBoard {
 
 impl RectangularBoard {
     /// Creates an empty rectangular board.
-    pub fn new(size: BoardSize) -> Self {
-        let cell_count = size.width * size.height;
+    ///
+    /// Returns an error if the cell count cannot be represented or
+    /// the required memory cannot be reserved.
+    pub fn new(size: BoardSize) -> Result<Self, BoardError> {
+        let cell_count = size
+            .width
+            .checked_mul(size.height)
+            .ok_or(BoardError::CellCountOverflow)?;
 
-        Self {
-            size,
-            cells: vec![Cell::default(); cell_count],
-        }
+        let mut cells = Vec::new();
+
+        cells
+            .try_reserve_exact(cell_count)
+            .map_err(|_| BoardError::AllocationFailed)?;
+
+        cells.resize(cell_count, Cell::default());
+
+        Ok(Self { size, cells })
     }
 
     pub const fn size(&self) -> BoardSize {
@@ -150,7 +184,6 @@ impl RectangularBoard {
             return cleared_rows;
         }
 
-        let mut new_cells = vec![Cell::default(); self.cells.len()];
         let mut destination_y = height;
 
         for source_y in (0..height).rev() {
@@ -162,15 +195,16 @@ impl RectangularBoard {
 
             let source_start = source_y * width;
             let destination_start = destination_y * width;
-
             let source_end = source_start + width;
-            let destination_end = destination_start + width;
 
-            new_cells[destination_start..destination_end]
-                .copy_from_slice(&self.cells[source_start..source_end]);
+            if source_y != destination_y {
+                self.cells
+                    .copy_within(source_start..source_end, destination_start);
+            }
         }
 
-        self.cells = new_cells;
+        // Empty the rows at the top that were vacated by cleared rows.
+        self.cells[..destination_y * width].fill(Cell::default());
 
         cleared_rows
     }
@@ -219,7 +253,7 @@ mod tests {
 
     fn test_board() -> RectangularBoard {
         let size = BoardSize::new(10, 20).unwrap();
-        RectangularBoard::new(size)
+        RectangularBoard::new(size).unwrap()
     }
 
     #[test]
@@ -394,5 +428,35 @@ mod tests {
         board.clear_cell(Position::new(3, 5)).unwrap();
 
         assert!(board.is_empty());
+    }
+
+    #[test]
+    fn rejects_dimensions_outside_coordinate_range() {
+        let too_wide = i32::MAX as usize + 2;
+
+        assert_eq!(
+            BoardSize::new(too_wide, 1),
+            Err(BoardError::DimensionExceedsCoordinateRange)
+        );
+
+        assert_eq!(
+            BoardSize::new(1, too_wide),
+            Err(BoardError::DimensionExceedsCoordinateRange)
+        );
+    }
+
+    #[test]
+    fn rejects_cell_count_overflow() {
+        // This case exercises checked multiplication on platforms where
+        // usize is 32 bits. On 64-bit platforms, the coordinate-range
+        // validation already limits the maximum possible product.
+        if usize::BITS == 32 {
+            let max_dimension = i32::MAX as usize + 1;
+
+            assert_eq!(
+                BoardSize::new(max_dimension, max_dimension),
+                Err(BoardError::CellCountOverflow)
+            );
+        }
     }
 }

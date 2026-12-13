@@ -5,7 +5,7 @@ use matrux_pieces::PieceShape;
 use matrux_spatial::{BoardSize, Position, RectangularBoard};
 
 fn create_board() -> RectangularBoard {
-    RectangularBoard::new(BoardSize::new(10, 20).unwrap())
+    RectangularBoard::new(BoardSize::new(10, 20).unwrap()).unwrap()
 }
 
 fn create_piece() -> ActivePiece {

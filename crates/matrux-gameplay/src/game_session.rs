@@ -1,5 +1,5 @@
 use matrux_pieces::{PieceCatalog, PieceDefinition, RotationDirection, RotationSystem};
-use matrux_spatial::{BoardSize, Position, RectangularBoard};
+use matrux_spatial::{BoardError, BoardSize, Position, RectangularBoard};
 
 use crate::{
     ActivePieceLockError, ActivePieceLockState, DropDistances, GameplayOutcome,
@@ -76,6 +76,7 @@ pub enum GameSessionPieceGenerationConfigError {
     EmptyCatalog,
     ZeroQueueSize,
     UnknownPieceId(String),
+    Board(BoardError),
 }
 
 /// Errors produced when spawning the next generated piece.
@@ -122,11 +123,16 @@ impl std::fmt::Display for GameSessionPieceGenerationConfigError {
             Self::UnknownPieceId(id) => {
                 write!(f, "piece generator produced unknown piece ID: {id}")
             }
+            Self::Board(error) => write!(f, "board creation failed: {error}"),
         }
     }
 }
 
-impl std::error::Error for GameSessionPieceGenerationConfigError {}
+impl From<BoardError> for GameSessionPieceGenerationConfigError {
+    fn from(error: BoardError) -> Self {
+        Self::Board(error)
+    }
+}
 
 /// The lifecycle state of a gameplay session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,11 +301,12 @@ pub struct GameSession {
 
 impl GameSession {
     /// Creates a new session with an empty board.
-    pub fn new(board_size: BoardSize, config: GameSessionConfig) -> Self {
+    pub fn new(board_size: BoardSize, config: GameSessionConfig) -> Result<Self, BoardError> {
         let gravity_timer = GravityTimer::new(config.gravity());
+        let board = RectangularBoard::new(board_size)?;
 
-        Self {
-            board: RectangularBoard::new(board_size),
+        Ok(Self {
+            board,
             gravity_timer,
             score: ScoreState::default(),
             level: config.initial_level(),
@@ -307,7 +314,7 @@ impl GameSession {
             active_piece: None,
             config,
             piece_generation: None,
-        }
+        })
     }
 
     /// Creates a session with seeded, automatic piece generation.
@@ -348,7 +355,7 @@ impl GameSession {
             }
         }
 
-        let mut session = Self::new(board_size, config);
+        let mut session = Self::new(board_size, config)?;
 
         session.piece_generation = Some(SessionPieceGeneration {
             catalog,

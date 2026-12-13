@@ -175,7 +175,7 @@ mod tests {
     use matrux_spatial::{BoardSize, Position};
 
     fn empty_board() -> RectangularBoard {
-        RectangularBoard::new(BoardSize::new(10, 20).unwrap())
+        RectangularBoard::new(BoardSize::new(10, 20).unwrap()).unwrap()
     }
 
     fn lock_result(cleared_rows: Vec<usize>) -> PieceLockResult {

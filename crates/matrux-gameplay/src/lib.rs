@@ -345,7 +345,7 @@ mod tests {
 
     fn make_board() -> RectangularBoard {
         let size = matrux_spatial::BoardSize::new(10, 20).unwrap();
-        RectangularBoard::new(size)
+        RectangularBoard::new(size).unwrap()
     }
 
     #[test]

@@ -5,7 +5,7 @@ use matrux_spatial::{BoardSize, Position, RectangularBoard};
 
 fn make_board() -> RectangularBoard {
     let size = BoardSize::new(10, 20).unwrap();
-    RectangularBoard::new(size)
+    RectangularBoard::new(size).unwrap()
 }
 
 fn make_square() -> PieceShape {

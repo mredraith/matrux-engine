@@ -3,6 +3,16 @@
 // This module provides the initial rectangular board implementation.
 // It deliberately contains no gameplay, rendering, or piece-specific logic.
 
+mod board;
+mod geometry;
+
+pub use board::Board;
+pub use geometry::Geometry;
+
+mod rectangular;
+
+pub use rectangular::{RectangularGeometry, RectangularOffset, RectangularRotation};
+
 /// A position in a two-dimensional rectangular coordinate system.
 ///
 /// The origin (0, 0) is the top-left corner.

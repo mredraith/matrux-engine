@@ -1,5 +1,5 @@
+use matrux_spatial::Geometry;
 use matrux_spatial::Position;
-use std::collections::HashSet;
 
 mod piece_catalog;
 pub use piece_catalog::{PieceCatalog, PieceCatalogError};
@@ -180,38 +180,40 @@ impl std::fmt::Display for RotationError {
 
 impl std::error::Error for RotationError {}
 
-/// Describes the geometry of a piece using positions relative
-/// to the piece's own origin.
+/// Describes a piece using local offsets relative to its own origin.
 ///
-/// These positions are not board coordinates.
+/// These offsets are not board coordinates. The coordinate type is supplied
+/// by the geometry being used. Position remains the default for compatibility
+/// with the existing rectangular gameplay API.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PieceShape {
-    cells: Vec<Position>,
+pub struct PieceShape<O = Position> {
+    cells: Vec<O>,
 }
 
-impl PieceShape {
+impl<O> PieceShape<O>
+where
+    O: Copy + Eq,
+{
     /// Creates a piece shape.
     ///
     /// Shapes must contain at least one cell and cannot contain
-    /// duplicate positions.
-    pub fn new(cells: Vec<Position>) -> Result<Self, PieceError> {
+    /// duplicate offsets.
+    pub fn new(cells: Vec<O>) -> Result<Self, PieceError<O>> {
         if cells.is_empty() {
             return Err(PieceError::EmptyShape);
         }
 
-        let mut unique = HashSet::new();
-
-        for &position in &cells {
-            if !unique.insert(position) {
-                return Err(PieceError::DuplicateCell(position));
+        for (index, &offset) in cells.iter().enumerate() {
+            if cells[..index].contains(&offset) {
+                return Err(PieceError::DuplicateCell(offset));
             }
         }
 
         Ok(Self { cells })
     }
 
-    /// Returns the positions that make up this shape.
-    pub fn cells(&self) -> &[Position] {
+    /// Returns the local offsets that make up this shape.
+    pub fn cells(&self) -> &[O] {
         &self.cells
     }
 
@@ -220,7 +222,29 @@ impl PieceShape {
         self.cells.len()
     }
 
-    /// Returns the minimum and maximum coordinates.
+    /// Returns a transformed copy using the supplied geometry.
+    ///
+    /// The original shape is not modified.
+    pub fn transformed<G>(&self, rotation: G::Rotation) -> Result<Self, PieceTransformError>
+    where
+        G: Geometry<Offset = O>,
+    {
+        let mut transformed_cells = Vec::with_capacity(self.cells.len());
+
+        for &offset in &self.cells {
+            let transformed = G::transform_offset(offset, rotation)
+                .ok_or(PieceTransformError::CoordinateTransformFailed)?;
+
+            transformed_cells.push(transformed);
+        }
+
+        Self::new(transformed_cells).map_err(|_| PieceTransformError::InvalidShape)
+    }
+}
+
+/// Rectangular operations retained for compatibility with existing gameplay.
+impl PieceShape<Position> {
+    /// Returns the minimum and maximum rectangular coordinates.
     pub fn bounds(&self) -> (Position, Position) {
         let mut min_x = self.cells[0].x;
         let mut min_y = self.cells[0].y;
@@ -236,6 +260,7 @@ impl PieceShape {
 
         (Position::new(min_x, min_y), Position::new(max_x, max_y))
     }
+
     /// Returns a rotated copy of this shape.
     ///
     /// Cell coordinates are transformed around the supplied pivot.
@@ -248,7 +273,6 @@ impl PieceShape {
         let mut rotated_cells = Vec::with_capacity(self.cells.len());
 
         for cell in &self.cells {
-            // Convert cell coordinates into half-cell units.
             let center_x = cell
                 .x
                 .checked_mul(2)
@@ -269,7 +293,6 @@ impl PieceShape {
                 .checked_sub(pivot.y)
                 .ok_or(RotationError::CoordinateOverflow)?;
 
-            // Rotate around the pivot.
             // Coordinates use positive Y downward.
             let (new_x, new_y) = match direction {
                 RotationDirection::Clockwise => (
@@ -285,7 +308,6 @@ impl PieceShape {
             let new_x = new_x.ok_or(RotationError::CoordinateOverflow)?;
             let new_y = new_y.ok_or(RotationError::CoordinateOverflow)?;
 
-            // A cell center must have odd half-cell coordinates.
             if new_x.rem_euclid(2) != 1 || new_y.rem_euclid(2) != 1 {
                 return Err(RotationError::InvalidGridAlignment);
             }
@@ -307,15 +329,37 @@ impl PieceShape {
     }
 }
 
+/// Errors encountered while transforming a piece shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PieceTransformError {
+    CoordinateTransformFailed,
+    InvalidShape,
+}
+
+impl std::fmt::Display for PieceTransformError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CoordinateTransformFailed => {
+                write!(f, "Geometry could not transform a piece offset")
+            }
+            Self::InvalidShape => {
+                write!(f, "Geometry transformation produced an invalid piece shape")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PieceTransformError {}
+
 /// A reusable definition of a piece.
 ///
 /// This contains gameplay geometry and identity, not textures,
 /// colors, animations, or rendering information.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PieceDefinition {
+pub struct PieceDefinition<O = Position> {
     id: String,
     name: String,
-    shape: PieceShape,
+    shape: PieceShape<O>,
 }
 
 /// Errors encountered when defining a piece.
@@ -336,15 +380,11 @@ impl std::fmt::Display for PieceDefinitionError {
 
 impl std::error::Error for PieceDefinitionError {}
 
-impl PieceDefinition {
-    /// Creates a piece definition.
-    ///
-    /// IDs and names must contain at least one non-whitespace character.
-    /// The original strings are preserved without trimming.
+impl<O> PieceDefinition<O> {
     pub fn new(
         id: impl Into<String>,
         name: impl Into<String>,
-        shape: PieceShape,
+        shape: PieceShape<O>,
     ) -> Result<Self, PieceDefinitionError> {
         let id = id.into();
         let name = name.into();
@@ -368,40 +408,38 @@ impl PieceDefinition {
         &self.name
     }
 
-    pub fn shape(&self) -> &PieceShape {
+    pub fn shape(&self) -> &PieceShape<O> {
         &self.shape
     }
 }
 
 /// Errors encountered when defining piece geometry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PieceError {
+pub enum PieceError<O = Position> {
     EmptyShape,
-    DuplicateCell(Position),
+    DuplicateCell(O),
 }
 
-impl std::fmt::Display for PieceError {
+impl<O: std::fmt::Debug> std::fmt::Display for PieceError<O> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             PieceError::EmptyShape => {
                 write!(f, "A piece shape must contain at least one cell")
             }
-            PieceError::DuplicateCell(position) => {
-                write!(
-                    f,
-                    "Piece shape contains duplicate cell at ({}, {})",
-                    position.x, position.y
-                )
+            PieceError::DuplicateCell(offset) => {
+                write!(f, "Piece shape contains duplicate offset: {offset:?}")
             }
         }
     }
 }
 
-impl std::error::Error for PieceError {}
+impl<O: std::fmt::Debug> std::error::Error for PieceError<O> {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use matrux_spatial::{RectangularGeometry, RectangularOffset, RectangularRotation};
 
     fn t_shape() -> PieceShape {
         PieceShape::new(vec![
@@ -432,7 +470,10 @@ mod tests {
 
     #[test]
     fn rejects_empty_shapes() {
-        assert_eq!(PieceShape::new(vec![]), Err(PieceError::EmptyShape));
+        assert_eq!(
+            PieceShape::<Position>::new(vec![]),
+            Err(PieceError::EmptyShape)
+        );
     }
 
     #[test]
@@ -754,5 +795,73 @@ mod tests {
             .rotated(RotationDirection::CounterClockwise);
 
         assert_eq!(rotated, orientation);
+    }
+
+    #[test]
+    fn transforms_generic_shape_clockwise() {
+        let shape = PieceShape::new(vec![
+            RectangularOffset::new(1, 0),
+            RectangularOffset::new(0, 1),
+        ])
+        .unwrap();
+
+        let transformed = shape
+            .transformed::<RectangularGeometry>(RectangularRotation::Clockwise)
+            .unwrap();
+
+        let expected = PieceShape::new(vec![
+            RectangularOffset::new(0, 1),
+            RectangularOffset::new(-1, 0),
+        ])
+        .unwrap();
+
+        assert_eq!(transformed, expected);
+    }
+
+    #[test]
+    fn transforms_generic_shape_counterclockwise() {
+        let shape = PieceShape::new(vec![
+            RectangularOffset::new(1, 0),
+            RectangularOffset::new(0, 1),
+        ])
+        .unwrap();
+
+        let transformed = shape
+            .transformed::<RectangularGeometry>(RectangularRotation::CounterClockwise)
+            .unwrap();
+
+        let expected = PieceShape::new(vec![
+            RectangularOffset::new(0, -1),
+            RectangularOffset::new(1, 0),
+        ])
+        .unwrap();
+
+        assert_eq!(transformed, expected);
+    }
+
+    #[test]
+    fn generic_transformation_does_not_modify_original_shape() {
+        let shape = PieceShape::new(vec![
+            RectangularOffset::new(1, 0),
+            RectangularOffset::new(0, 1),
+        ])
+        .unwrap();
+
+        let original = shape.clone();
+
+        let _transformed = shape
+            .transformed::<RectangularGeometry>(RectangularRotation::Clockwise)
+            .unwrap();
+
+        assert_eq!(shape, original);
+    }
+
+    #[test]
+    fn generic_transformation_detects_coordinate_overflow() {
+        let shape = PieceShape::new(vec![RectangularOffset::new(0, i32::MIN)]).unwrap();
+
+        let result = shape.transformed::<RectangularGeometry>(RectangularRotation::Clockwise);
+
+        assert_eq!(result, Err(PieceTransformError::CoordinateTransformFailed));
     }
 }

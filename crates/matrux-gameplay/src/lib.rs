@@ -42,6 +42,12 @@ pub use piece_generator::{
     PieceGenerationStrategy, PieceGenerator, SeededRng, SevenBag, SevenBagError,
 };
 
+mod geometry_placement;
+pub use geometry_placement::{GeometryPlacementError, can_place_geometry_piece};
+
+mod geometry_active_piece;
+pub use geometry_active_piece::GeometryActivePiece;
+
 /// Errors that can occur when placing a piece.
 #[derive(Debug)]
 pub enum PlacementError {

@@ -4,8 +4,8 @@ use crate::PieceDefinition;
 
 /// A collection of uniquely identified piece definitions.
 #[derive(Debug, Default)]
-pub struct PieceCatalog {
-    definitions: Vec<PieceDefinition>,
+pub struct PieceCatalog<O = matrux_spatial::Position> {
+    definitions: Vec<PieceDefinition<O>>,
 }
 
 /// Errors that can occur when constructing a piece catalog.
@@ -14,15 +14,15 @@ pub enum PieceCatalogError {
     DuplicatePieceId(String),
 }
 
-impl PieceCatalog {
+impl<O> PieceCatalog<O> {
     /// Creates a catalog from piece definitions.
     ///
     /// Piece IDs must be unique. An empty catalog is permitted.
     pub fn new<I>(definitions: I) -> Result<Self, PieceCatalogError>
     where
-        I: IntoIterator<Item = PieceDefinition>,
+        I: IntoIterator<Item = PieceDefinition<O>>,
     {
-        let definitions: Vec<PieceDefinition> = definitions.into_iter().collect();
+        let definitions: Vec<PieceDefinition<O>> = definitions.into_iter().collect();
         let mut seen = HashSet::with_capacity(definitions.len());
 
         for definition in &definitions {
@@ -37,7 +37,7 @@ impl PieceCatalog {
     }
 
     /// Looks up a piece definition by its ID.
-    pub fn get(&self, id: &str) -> Option<&PieceDefinition> {
+    pub fn get(&self, id: &str) -> Option<&PieceDefinition<O>> {
         self.definitions
             .iter()
             .find(|definition| definition.id() == id)
@@ -54,7 +54,7 @@ impl PieceCatalog {
     }
 
     /// Iterates over the registered definitions.
-    pub fn iter(&self) -> impl Iterator<Item = &PieceDefinition> {
+    pub fn iter(&self) -> impl Iterator<Item = &PieceDefinition<O>> {
         self.definitions.iter()
     }
 }
@@ -63,7 +63,7 @@ impl PieceCatalog {
 mod tests {
     use super::*;
     use crate::PieceShape;
-    use matrux_spatial::Position;
+    use matrux_spatial::{Position, RectangularOffset};
 
     fn make_piece(id: &str, name: &str) -> PieceDefinition {
         let shape =
@@ -138,5 +138,29 @@ mod tests {
         let ids: Vec<&str> = catalog.iter().map(PieceDefinition::id).collect();
 
         assert_eq!(ids, vec!["I", "T", "O"]);
+    }
+
+    #[test]
+    fn stores_and_retrieves_generic_piece_definitions() {
+        let shape = PieceShape::new(vec![
+            RectangularOffset::new(0, 0),
+            RectangularOffset::new(1, 0),
+        ])
+        .expect("generic shape should be valid");
+
+        let definition = PieceDefinition::new("custom", "Custom Piece", shape)
+            .expect("generic piece definition should be valid");
+
+        let catalog =
+            PieceCatalog::new(vec![definition]).expect("generic piece catalog should be valid");
+
+        let piece = catalog.get("custom").expect("generic piece should exist");
+
+        assert_eq!(piece.id(), "custom");
+        assert_eq!(piece.shape().cell_count(), 2);
+        assert_eq!(
+            piece.shape().cells(),
+            &[RectangularOffset::new(0, 0), RectangularOffset::new(1, 0),]
+        );
     }
 }

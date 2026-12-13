@@ -69,7 +69,7 @@ mod tests {
         let shape =
             PieceShape::new(vec![Position::new(0, 0)]).expect("single-cell shape should be valid");
 
-        PieceDefinition::new(id, name, shape)
+        PieceDefinition::new(id, name, shape).expect("valid piece definition")
     }
 
     #[test]

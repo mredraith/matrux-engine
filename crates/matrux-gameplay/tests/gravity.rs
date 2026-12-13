@@ -12,6 +12,7 @@ fn make_piece() -> PieceDefinition {
         "Single Cell".to_string(),
         PieceShape::new(vec![Position::new(0, 0)]).unwrap(),
     )
+    .expect("valid piece definition")
 }
 
 fn make_timer(interval_ms: u64) -> GravityTimer {

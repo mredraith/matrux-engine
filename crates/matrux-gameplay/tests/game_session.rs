@@ -36,7 +36,7 @@ fn make_square() -> PieceShape {
 }
 
 fn make_definition() -> PieceDefinition {
-    PieceDefinition::new("square", "Square", make_square())
+    PieceDefinition::new("square", "Square", make_square()).expect("valid piece definition")
 }
 
 fn make_other_definition() -> PieceDefinition {
@@ -45,6 +45,7 @@ fn make_other_definition() -> PieceDefinition {
         "Other",
         PieceShape::new(vec![Position::new(0, 0)]).unwrap(),
     )
+    .expect("valid piece definition")
 }
 
 fn make_catalog() -> PieceCatalog {

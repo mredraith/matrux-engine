@@ -144,6 +144,18 @@ pub enum RotationSystemError {
     DuplicateTransition(RotationTransition),
 }
 
+impl std::fmt::Display for RotationSystemError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::DuplicateTransition(transition) => {
+                write!(f, "Duplicate rotation transition: {transition:?}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for RotationSystemError {}
+
 /// Errors that can occur while rotating a piece.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RotationError {
@@ -151,6 +163,22 @@ pub enum RotationError {
     InvalidGridAlignment,
     MissingTransition(RotationTransition),
 }
+
+impl std::fmt::Display for RotationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CoordinateOverflow => write!(f, "Rotation coordinate overflow"),
+            Self::InvalidGridAlignment => {
+                write!(f, "Rotation produced coordinates not aligned to the grid")
+            }
+            Self::MissingTransition(transition) => {
+                write!(f, "Missing rotation transition: {transition:?}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for RotationError {}
 
 /// Describes the geometry of a piece using positions relative
 /// to the piece's own origin.
@@ -262,7 +290,17 @@ impl PieceShape {
                 return Err(RotationError::InvalidGridAlignment);
             }
 
-            rotated_cells.push(Position::new((new_x - 1) / 2, (new_y - 1) / 2));
+            let cell_x = new_x
+                .checked_sub(1)
+                .ok_or(RotationError::CoordinateOverflow)?
+                / 2;
+
+            let cell_y = new_y
+                .checked_sub(1)
+                .ok_or(RotationError::CoordinateOverflow)?
+                / 2;
+
+            rotated_cells.push(Position::new(cell_x, cell_y));
         }
 
         PieceShape::new(rotated_cells).map_err(|_| RotationError::InvalidGridAlignment)
@@ -280,13 +318,46 @@ pub struct PieceDefinition {
     shape: PieceShape,
 }
 
-impl PieceDefinition {
-    pub fn new(id: impl Into<String>, name: impl Into<String>, shape: PieceShape) -> Self {
-        Self {
-            id: id.into(),
-            name: name.into(),
-            shape,
+/// Errors encountered when defining a piece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PieceDefinitionError {
+    EmptyId,
+    EmptyName,
+}
+
+impl std::fmt::Display for PieceDefinitionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyId => write!(f, "A piece ID cannot be empty or whitespace-only"),
+            Self::EmptyName => write!(f, "A piece name cannot be empty or whitespace-only"),
         }
+    }
+}
+
+impl std::error::Error for PieceDefinitionError {}
+
+impl PieceDefinition {
+    /// Creates a piece definition.
+    ///
+    /// IDs and names must contain at least one non-whitespace character.
+    /// The original strings are preserved without trimming.
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        shape: PieceShape,
+    ) -> Result<Self, PieceDefinitionError> {
+        let id = id.into();
+        let name = name.into();
+
+        if id.trim().is_empty() {
+            return Err(PieceDefinitionError::EmptyId);
+        }
+
+        if name.trim().is_empty() {
+            return Err(PieceDefinitionError::EmptyName);
+        }
+
+        Ok(Self { id, name, shape })
     }
 
     pub fn id(&self) -> &str {
@@ -392,11 +463,49 @@ mod tests {
 
     #[test]
     fn creates_piece_definition() {
-        let definition = PieceDefinition::new("t_piece", "T Piece", t_shape());
+        let definition =
+            PieceDefinition::new("t_piece", "T Piece", t_shape()).expect("valid piece definition");
 
         assert_eq!(definition.id(), "t_piece");
         assert_eq!(definition.name(), "T Piece");
         assert_eq!(definition.shape().cell_count(), 4);
+    }
+
+    #[test]
+    fn rejects_empty_piece_id() {
+        let result = PieceDefinition::new("", "T Piece", t_shape());
+
+        assert_eq!(result, Err(PieceDefinitionError::EmptyId));
+    }
+
+    #[test]
+    fn rejects_whitespace_only_piece_id() {
+        let result = PieceDefinition::new("   ", "T Piece", t_shape());
+
+        assert_eq!(result, Err(PieceDefinitionError::EmptyId));
+    }
+
+    #[test]
+    fn rejects_empty_piece_name() {
+        let result = PieceDefinition::new("t_piece", "", t_shape());
+
+        assert_eq!(result, Err(PieceDefinitionError::EmptyName));
+    }
+
+    #[test]
+    fn rejects_whitespace_only_piece_name() {
+        let result = PieceDefinition::new("t_piece", "   ", t_shape());
+
+        assert_eq!(result, Err(PieceDefinitionError::EmptyName));
+    }
+
+    #[test]
+    fn preserves_piece_id_and_name_without_trimming() {
+        let definition = PieceDefinition::new("  t_piece  ", "  T Piece  ", t_shape())
+            .expect("non-whitespace strings should be valid");
+
+        assert_eq!(definition.id(), "  t_piece  ");
+        assert_eq!(definition.name(), "  T Piece  ");
     }
 
     #[test]

@@ -440,6 +440,7 @@ mod tests {
             "Test Piece".to_string(),
             make_square(),
         )
+        .expect("valid piece definition")
     }
 
     #[test]
@@ -507,7 +508,8 @@ mod tests {
             "overflow_piece".to_string(),
             "Overflow Piece".to_string(),
             PieceShape::new(vec![Position::new(1, 0)]).unwrap(),
-        );
+        )
+        .expect("valid piece definition");
 
         let result = spawn_piece(&board, &definition, Position::new(i32::MAX, 0));
 

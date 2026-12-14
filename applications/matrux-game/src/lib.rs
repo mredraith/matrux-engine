@@ -174,8 +174,9 @@ impl Application {
 
     /// Registers a newly pressed logical input.
     ///
-    /// Pause and resume are handled immediately. Other actions are queued for
-    /// processing at the next simulation-step boundary.
+    /// Pause and resume are handled immediately. Other actions are accepted
+    /// only while the game session is active and are queued for the next
+    /// simulation-step boundary.
     pub fn press_input(&mut self, action: InputAction) -> Result<bool, ApplicationCommandError> {
         match action {
             InputAction::Pause => self
@@ -186,6 +187,7 @@ impl Application {
                 .resume()
                 .map(|()| true)
                 .map_err(ApplicationCommandError::Pause),
+            _ if self.session.status() != GameSessionStatus::Active => Ok(false),
             _ => Ok(self.input_manager.press(action)),
         }
     }

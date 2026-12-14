@@ -615,4 +615,35 @@ mod tests {
             ))
         ));
     }
+
+    #[test]
+    fn gameplay_input_is_rejected_while_paused() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.pause().unwrap();
+
+        assert!(!application.press_input(InputAction::MoveLeft).unwrap());
+        assert!(!application.input_manager.is_held(InputAction::MoveLeft));
+    }
+
+    #[test]
+    fn input_received_while_paused_does_not_execute_after_resume() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.pause().unwrap();
+
+        assert!(!application.press_input(InputAction::MoveLeft).unwrap());
+
+        application.resume().unwrap();
+        application.advance(16).unwrap();
+
+        let position = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .position();
+
+        assert_eq!(position.x, 3);
+    }
 }

@@ -92,10 +92,14 @@ impl InputManager {
     /// Registers a newly pressed action.
     ///
     /// Returns false when the action was already held.
+    ///
+    /// The most recently pressed horizontal direction takes priority.
     pub fn press(&mut self, action: InputAction) -> bool {
-        if self.held_inputs.iter().any(|input| input.action == action) {
+        if self.is_held(action) {
             return false;
         }
+
+        let was_active_direction = self.active_horizontal_direction();
 
         let time_until_repeat_ms = if action.repeatable() {
             Some(self.repeat_config.das_ms)
@@ -108,38 +112,74 @@ impl InputManager {
             time_until_repeat_ms,
         });
 
-        self.pending_commands.push(action.command());
+        if action.repeatable() {
+            let is_active_direction = self.active_horizontal_direction() == Some(action);
+
+            if is_active_direction && was_active_direction != Some(action) {
+                self.pending_commands.push(action.command());
+            }
+        } else {
+            self.pending_commands.push(action.command());
+        }
 
         true
     }
 
     /// Registers the release of an action.
-    pub fn release(&mut self, action: InputAction) {
-        self.held_inputs.retain(|input| input.action != action);
-    }
-
-    /// Advances held-input timers and queues repeated commands.
     ///
-    /// Call this using elapsed simulation time rather than frame time.
-    pub fn advance(&mut self, elapsed_ms: u64) {
-        for input in &mut self.held_inputs {
-            let Some(mut remaining_until_repeat) = input.time_until_repeat_ms else {
-                continue;
-            };
+    /// Releasing the active horizontal direction restores the other held
+    /// direction, if any. The restored direction moves immediately and
+    /// starts a new DAS interval.
+    pub fn release(&mut self, action: InputAction) {
+        let was_active_direction = self.active_horizontal_direction() == Some(action);
 
-            let mut elapsed_remaining = elapsed_ms;
+        self.held_inputs.retain(|input| input.action != action);
 
-            while elapsed_remaining >= remaining_until_repeat {
-                elapsed_remaining -= remaining_until_repeat;
-
-                self.pending_commands.push(input.action.command());
-
-                remaining_until_repeat = self.repeat_config.arr_ms;
+        if was_active_direction && let Some(restored_action) = self.active_horizontal_direction() {
+            if let Some(input) = self
+                .held_inputs
+                .iter_mut()
+                .find(|input| input.action == restored_action)
+            {
+                input.time_until_repeat_ms = Some(self.repeat_config.das_ms);
             }
 
-            remaining_until_repeat -= elapsed_remaining;
-            input.time_until_repeat_ms = Some(remaining_until_repeat);
+            self.pending_commands.push(restored_action.command());
         }
+    }
+
+    /// Advances the repeat timer for the active horizontal direction.
+    ///
+    /// Call this using elapsed simulation time rather than render-frame time.
+    pub fn advance(&mut self, elapsed_ms: u64) {
+        let Some(active_action) = self.active_horizontal_direction() else {
+            return;
+        };
+
+        let Some(input) = self
+            .held_inputs
+            .iter_mut()
+            .find(|input| input.action == active_action)
+        else {
+            return;
+        };
+
+        let Some(mut remaining_until_repeat) = input.time_until_repeat_ms else {
+            return;
+        };
+
+        let mut elapsed_remaining = elapsed_ms;
+
+        while elapsed_remaining >= remaining_until_repeat {
+            elapsed_remaining -= remaining_until_repeat;
+
+            self.pending_commands.push(active_action.command());
+
+            remaining_until_repeat = self.repeat_config.arr_ms;
+        }
+
+        remaining_until_repeat -= elapsed_remaining;
+        input.time_until_repeat_ms = Some(remaining_until_repeat);
     }
 
     /// Removes and returns all commands waiting to be processed.
@@ -147,9 +187,26 @@ impl InputManager {
         std::mem::take(&mut self.pending_commands)
     }
 
+    /// Clears all held inputs and pending commands.
+    pub fn clear(&mut self) {
+        self.held_inputs.clear();
+        self.pending_commands.clear();
+    }
+
     /// Returns whether an action is currently held.
     pub fn is_held(&self, action: InputAction) -> bool {
         self.held_inputs.iter().any(|input| input.action == action)
+    }
+
+    /// Returns the currently active horizontal direction.
+    ///
+    /// The most recently pressed held direction is active.
+    pub fn active_horizontal_direction(&self) -> Option<InputAction> {
+        self.held_inputs
+            .iter()
+            .rev()
+            .find(|input| input.action.repeatable())
+            .map(|input| input.action)
     }
 }
 
@@ -231,7 +288,7 @@ mod tests {
 
         assert_eq!(
             input.drain_commands(),
-            vec![GameCommand::MoveRight, GameCommand::MoveRight,]
+            vec![GameCommand::MoveRight, GameCommand::MoveRight]
         );
     }
 
@@ -274,5 +331,82 @@ mod tests {
             InputRepeatConfig::new(100, 0),
             Err(InputRepeatConfigError::ZeroArr)
         );
+    }
+
+    #[test]
+    fn most_recently_pressed_horizontal_direction_takes_priority() {
+        let mut input = create_input_manager();
+
+        input.press(InputAction::MoveLeft);
+        input.press(InputAction::MoveRight);
+
+        assert_eq!(
+            input.active_horizontal_direction(),
+            Some(InputAction::MoveRight)
+        );
+
+        assert_eq!(
+            input.drain_commands(),
+            vec![GameCommand::MoveLeft, GameCommand::MoveRight]
+        );
+    }
+
+    #[test]
+    fn releasing_active_direction_restores_other_held_direction() {
+        let mut input = create_input_manager();
+
+        input.press(InputAction::MoveLeft);
+        input.press(InputAction::MoveRight);
+        input.drain_commands();
+
+        input.release(InputAction::MoveRight);
+
+        assert_eq!(
+            input.active_horizontal_direction(),
+            Some(InputAction::MoveLeft)
+        );
+
+        assert_eq!(input.drain_commands(), vec![GameCommand::MoveLeft]);
+    }
+
+    #[test]
+    fn inactive_direction_does_not_repeat() {
+        let mut input = create_input_manager();
+
+        input.press(InputAction::MoveLeft);
+        input.press(InputAction::MoveRight);
+        input.drain_commands();
+
+        input.advance(500);
+
+        assert_eq!(input.drain_commands(), vec![GameCommand::MoveRight; 9]);
+    }
+
+    #[test]
+    fn clearing_input_removes_held_actions_and_pending_commands() {
+        let mut input = create_input_manager();
+
+        input.press(InputAction::MoveLeft);
+        input.press(InputAction::RotateClockwise);
+
+        input.clear();
+
+        assert!(!input.is_held(InputAction::MoveLeft));
+        assert!(!input.is_held(InputAction::RotateClockwise));
+        assert_eq!(input.active_horizontal_direction(), None);
+        assert!(input.drain_commands().is_empty());
+    }
+
+    #[test]
+    fn clearing_input_stops_future_repetition() {
+        let mut input = create_input_manager();
+
+        input.press(InputAction::MoveLeft);
+        input.drain_commands();
+
+        input.clear();
+        input.advance(500);
+
+        assert!(input.drain_commands().is_empty());
     }
 }

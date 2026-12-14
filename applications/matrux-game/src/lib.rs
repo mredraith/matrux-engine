@@ -20,6 +20,10 @@ mod game_view;
 
 pub use game_view::{ActivePieceView, GameView, PiecePreviewView};
 
+mod input;
+
+pub use input::{InputAction, InputManager, InputRepeatConfig, InputRepeatConfigError};
+
 /// Application-level owner of a running Matrux game session.
 pub struct Application {
     session: GameSession,

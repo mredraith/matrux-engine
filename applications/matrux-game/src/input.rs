@@ -59,6 +59,15 @@ impl InputRepeatConfig {
     }
 }
 
+impl Default for InputRepeatConfig {
+    fn default() -> Self {
+        Self {
+            das_ms: 150,
+            arr_ms: 50,
+        }
+    }
+}
+
 /// Errors produced by invalid input repetition configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputRepeatConfigError {

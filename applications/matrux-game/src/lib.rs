@@ -8,6 +8,8 @@ pub use game_command::GameCommand;
 use std::collections::HashMap;
 
 use fixed_timestep::{FixedTimestep, MAX_STEPS_PER_ADVANCE, STEP_MS};
+use std::error::Error;
+use std::fmt;
 
 use matrux_gameplay::{
     GameSession, GameSessionConfig, GameSessionPauseError, GameSessionStatus, GameSessionUpdate,
@@ -28,7 +30,33 @@ pub use input::{InputAction, InputManager, InputRepeatConfig, InputRepeatConfigE
 pub struct Application {
     session: GameSession,
     fixed_timestep: FixedTimestep,
+    input_manager: InputManager,
     rotation_systems: HashMap<String, RotationSystem>,
+}
+
+/// Errors produced while advancing the application.
+#[derive(Debug)]
+pub enum ApplicationAdvanceError {
+    Command(ApplicationCommandError),
+    Update(GameSessionUpdateError),
+}
+
+impl fmt::Display for ApplicationAdvanceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Command(error) => write!(f, "input command failed: {error}"),
+            Self::Update(error) => write!(f, "gameplay update failed: {error}"),
+        }
+    }
+}
+
+impl Error for ApplicationAdvanceError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Command(error) => Some(error),
+            Self::Update(error) => Some(error),
+        }
+    }
 }
 
 impl Application {
@@ -65,18 +93,21 @@ impl Application {
             session,
             fixed_timestep: FixedTimestep::new(),
             rotation_systems: HashMap::new(),
+            input_manager: InputManager::new(InputRepeatConfig::default()),
         })
     }
 
     /// Advances the application using fixed simulation intervals.
+    ///
+    /// Input repetition advances once per simulation step. Pending input
+    /// commands are processed before the corresponding gameplay update.
     ///
     /// At most eight simulation steps are performed per call.
     /// Remaining accumulated time is preserved for subsequent calls.
     pub fn advance(
         &mut self,
         elapsed_ms: u64,
-    ) -> Result<ApplicationUpdate, GameSessionUpdateError> {
-        // Paused time must not accumulate.
+    ) -> Result<ApplicationUpdate, ApplicationAdvanceError> {
         if self.session.status() == GameSessionStatus::Paused {
             return Ok(ApplicationUpdate {
                 simulation_steps: 0,
@@ -90,13 +121,32 @@ impl Application {
         let mut last_session_update = None;
 
         while self.fixed_timestep.has_step() && simulation_steps < MAX_STEPS_PER_ADVANCE {
-            // Consume time only after a successful gameplay update.
-            let update = self.session.update(STEP_MS)?;
+            self.input_manager.advance(STEP_MS);
+
+            let commands = self.input_manager.drain_commands();
+            let mut command_error = None;
+
+            for command in commands {
+                if let Err(error) = self.handle_command(command)
+                    && command_error.is_none()
+                {
+                    command_error = Some(error);
+                }
+            }
+
+            let update = self
+                .session
+                .update(STEP_MS)
+                .map_err(ApplicationAdvanceError::Update)?;
 
             self.fixed_timestep.consume_step();
 
             simulation_steps += 1;
             last_session_update = Some(update);
+
+            if let Some(error) = command_error {
+                return Err(ApplicationAdvanceError::Command(error));
+            }
         }
 
         Ok(ApplicationUpdate {
@@ -106,13 +156,51 @@ impl Application {
     }
 
     /// Pauses the current game session.
+    ///
+    /// Held inputs, pending commands, and accumulated simulation time are cleared.
     pub fn pause(&mut self) -> Result<(), GameSessionPauseError> {
-        self.session.pause()
+        self.session.pause()?;
+
+        self.clear_input();
+        self.fixed_timestep.clear();
+
+        Ok(())
     }
 
     /// Resumes a paused game session.
     pub fn resume(&mut self) -> Result<(), GameSessionPauseError> {
         self.session.resume()
+    }
+
+    /// Registers a newly pressed logical input.
+    ///
+    /// Pause and resume are handled immediately. Other actions are queued for
+    /// processing at the next simulation-step boundary.
+    pub fn press_input(&mut self, action: InputAction) -> Result<bool, ApplicationCommandError> {
+        match action {
+            InputAction::Pause => self
+                .pause()
+                .map(|()| true)
+                .map_err(ApplicationCommandError::Pause),
+            InputAction::Resume => self
+                .resume()
+                .map(|()| true)
+                .map_err(ApplicationCommandError::Pause),
+            _ => Ok(self.input_manager.press(action)),
+        }
+    }
+
+    /// Registers the release of a logical input.
+    pub fn release_input(&mut self, action: InputAction) {
+        self.input_manager.release(action);
+    }
+
+    /// Clears all held inputs and pending input commands.
+    ///
+    /// Call this when the application loses window focus or an input device
+    /// disconnects.
+    pub fn clear_input(&mut self) {
+        self.input_manager.clear();
     }
 
     /// Provides read-only access to the gameplay session.
@@ -352,5 +440,177 @@ mod tests {
         );
 
         assert_eq!(original_view.active_piece().unwrap().position().x, 3);
+    }
+
+    #[test]
+    fn input_is_processed_at_the_next_simulation_step() {
+        let mut application = Application::new(12345).unwrap();
+
+        let initial_x = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .position()
+            .x;
+
+        assert!(application.press_input(InputAction::MoveLeft).unwrap());
+
+        assert_eq!(
+            application
+                .session()
+                .active_piece()
+                .unwrap()
+                .piece()
+                .position()
+                .x,
+            initial_x
+        );
+
+        application.advance(15).unwrap();
+
+        assert_eq!(
+            application
+                .session()
+                .active_piece()
+                .unwrap()
+                .piece()
+                .position()
+                .x,
+            initial_x
+        );
+
+        application.advance(1).unwrap();
+
+        assert_eq!(
+            application
+                .session()
+                .active_piece()
+                .unwrap()
+                .piece()
+                .position()
+                .x,
+            initial_x - 1
+        );
+    }
+
+    #[test]
+    fn releasing_input_stops_repetition() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.press_input(InputAction::MoveLeft).unwrap();
+        application.advance(16).unwrap();
+
+        let position_after_press = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .position()
+            .x;
+
+        application.release_input(InputAction::MoveLeft);
+        application.advance(500).unwrap();
+
+        let final_position = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .position()
+            .x;
+
+        assert_eq!(final_position, position_after_press);
+    }
+
+    #[test]
+    fn clearing_input_discards_pending_commands() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.press_input(InputAction::MoveLeft).unwrap();
+        application.clear_input();
+
+        application.advance(16).unwrap();
+
+        assert_eq!(
+            application
+                .session()
+                .active_piece()
+                .unwrap()
+                .piece()
+                .position()
+                .x,
+            3
+        );
+    }
+
+    #[test]
+    fn pause_clears_held_inputs_and_accumulated_time() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.advance(15).unwrap();
+        application.press_input(InputAction::MoveLeft).unwrap();
+
+        application.pause().unwrap();
+
+        assert!(!application.input_manager.is_held(InputAction::MoveLeft));
+
+        application.resume().unwrap();
+
+        let update = application.advance(1).unwrap();
+
+        assert_eq!(update.simulation_steps(), 0);
+
+        let update = application.advance(15).unwrap();
+
+        assert_eq!(update.simulation_steps(), 1);
+
+        assert_eq!(
+            application
+                .session()
+                .active_piece()
+                .unwrap()
+                .piece()
+                .position()
+                .x,
+            3
+        );
+    }
+
+    #[test]
+    fn pause_input_is_handled_immediately() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.press_input(InputAction::Pause).unwrap();
+
+        assert_eq!(application.session().status(), GameSessionStatus::Paused);
+    }
+
+    #[test]
+    fn resume_input_is_handled_immediately() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.pause().unwrap();
+        application.press_input(InputAction::Resume).unwrap();
+
+        assert_eq!(application.session().status(), GameSessionStatus::Active);
+    }
+
+    #[test]
+    fn input_command_errors_are_returned_by_advance() {
+        let mut application = Application::new(12345).unwrap();
+
+        application
+            .press_input(InputAction::RotateClockwise)
+            .unwrap();
+
+        let result = application.advance(16);
+
+        assert!(matches!(
+            result,
+            Err(ApplicationAdvanceError::Command(
+                ApplicationCommandError::RotationSystemNotConfigured { .. }
+            ))
+        ));
     }
 }

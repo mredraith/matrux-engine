@@ -19,6 +19,11 @@ impl FixedTimestep {
         self.accumulated_ms = self.accumulated_ms.saturating_add(u128::from(elapsed_ms));
     }
 
+    /// Discards all accumulated time.
+    pub(super) fn clear(&mut self) {
+        self.accumulated_ms = 0;
+    }
+
     /// Returns whether at least one complete simulation step is available.
     pub(super) const fn has_step(&self) -> bool {
         self.accumulated_ms >= STEP_MS as u128

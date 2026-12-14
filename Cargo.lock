@@ -17,6 +17,11 @@ version = "0.1.0"
 [[package]]
 name = "matrux-game"
 version = "0.1.0"
+dependencies = [
+ "matrux-gameplay",
+ "matrux-pieces",
+ "matrux-spatial",
+]
 
 [[package]]
 name = "matrux-gameplay"

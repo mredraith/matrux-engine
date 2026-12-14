@@ -4,3 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+matrux-gameplay = { path = "../../crates/matrux-gameplay" }
+matrux-pieces = { path = "../../crates/matrux-pieces" }
+matrux-spatial = { path = "../../crates/matrux-spatial" }

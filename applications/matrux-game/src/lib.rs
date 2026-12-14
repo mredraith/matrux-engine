@@ -16,6 +16,10 @@ use matrux_gameplay::{
 use matrux_pieces::{PieceCatalog, PieceDefinition, PieceShape, RotationSystem};
 use matrux_spatial::{BoardSize, Position};
 
+mod game_view;
+
+pub use game_view::{ActivePieceView, GameView, PiecePreviewView};
+
 /// Application-level owner of a running Matrux game session.
 pub struct Application {
     session: GameSession,
@@ -115,6 +119,11 @@ impl Application {
     /// Removes and returns pending gameplay events.
     pub fn drain_events(&mut self) -> Vec<GameplayEvent> {
         self.session.drain_events()
+    }
+
+    /// Creates an immutable snapshot of the current game state.
+    pub fn view(&self) -> GameView {
+        GameView::from_session(&self.session)
     }
 }
 
@@ -275,5 +284,69 @@ mod tests {
 
         assert_eq!(update.simulation_steps(), 2);
         assert!(update.last_session_update().is_some());
+    }
+
+    #[test]
+    fn view_contains_board_dimensions() {
+        let application = Application::new(12345).unwrap();
+
+        let view = application.view();
+
+        assert_eq!(view.board_size().width(), 10);
+        assert_eq!(view.board_size().height(), 20);
+    }
+
+    #[test]
+    fn view_contains_active_piece() {
+        let application = Application::new(12345).unwrap();
+
+        let view = application.view();
+        let active_piece = view.active_piece().unwrap();
+
+        assert!(!active_piece.piece_id().is_empty());
+        assert_eq!(active_piece.cells().len(), 4);
+    }
+
+    #[test]
+    fn view_contains_upcoming_piece_previews() {
+        let application = Application::new(12345).unwrap();
+
+        let view = application.view();
+
+        assert_eq!(view.upcoming_pieces().len(), 5);
+
+        for piece in view.upcoming_pieces() {
+            assert!(!piece.piece_id().is_empty());
+            assert!(!piece.cells().is_empty());
+        }
+    }
+
+    #[test]
+    fn view_contains_score_level_and_status() {
+        let application = Application::new(12345).unwrap();
+
+        let view = application.view();
+
+        assert_eq!(view.score(), 0);
+        assert_eq!(view.level(), 1);
+        assert_eq!(view.status(), GameSessionStatus::Active);
+    }
+
+    #[test]
+    fn view_does_not_change_when_gameplay_changes() {
+        let mut application = Application::new(12345).unwrap();
+
+        let original_view = application.view();
+
+        application.handle_command(GameCommand::MoveLeft).unwrap();
+
+        let updated_view = application.view();
+
+        assert_ne!(
+            original_view.active_piece().unwrap().position(),
+            updated_view.active_piece().unwrap().position()
+        );
+
+        assert_eq!(original_view.active_piece().unwrap().position().x, 3);
     }
 }

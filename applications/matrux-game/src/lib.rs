@@ -1,4 +1,11 @@
+mod application_commands;
 mod fixed_timestep;
+mod game_command;
+
+pub use application_commands::{ApplicationCommandError, ApplicationCommandResult};
+pub use game_command::GameCommand;
+
+use std::collections::HashMap;
 
 use fixed_timestep::{FixedTimestep, MAX_STEPS_PER_ADVANCE, STEP_MS};
 
@@ -6,13 +13,14 @@ use matrux_gameplay::{
     GameSession, GameSessionConfig, GameSessionPauseError, GameSessionStatus, GameSessionUpdate,
     GameSessionUpdateError, GameplayEvent, GravityConfig, LockDelayConfig, ScoringConfig, SevenBag,
 };
-use matrux_pieces::{PieceCatalog, PieceDefinition, PieceShape};
+use matrux_pieces::{PieceCatalog, PieceDefinition, PieceShape, RotationSystem};
 use matrux_spatial::{BoardSize, Position};
 
 /// Application-level owner of a running Matrux game session.
 pub struct Application {
     session: GameSession,
     fixed_timestep: FixedTimestep,
+    rotation_systems: HashMap<String, RotationSystem>,
 }
 
 impl Application {
@@ -48,6 +56,7 @@ impl Application {
         Ok(Self {
             session,
             fixed_timestep: FixedTimestep::new(),
+            rotation_systems: HashMap::new(),
         })
     }
 

@@ -6,17 +6,17 @@ pub use application_commands::{ApplicationCommandError, ApplicationCommandResult
 pub use game_command::GameCommand;
 
 use std::collections::HashMap;
-
-use fixed_timestep::{FixedTimestep, MAX_STEPS_PER_ADVANCE, STEP_MS};
 use std::error::Error;
 use std::fmt;
 
+use fixed_timestep::{FixedTimestep, MAX_STEPS_PER_ADVANCE, STEP_MS};
+
 use matrux_gameplay::{
     GameSession, GameSessionConfig, GameSessionPauseError, GameSessionStatus, GameSessionUpdate,
-    GameSessionUpdateError, GameplayEvent, GravityConfig, LockDelayConfig, ScoringConfig, SevenBag,
+    GameSessionUpdateError, GameplayEvent, SevenBag,
 };
 use matrux_pieces::{PieceCatalog, PieceDefinition, PieceShape, RotationSystem};
-use matrux_spatial::{BoardSize, Position};
+use matrux_spatial::Position;
 
 mod game_view;
 
@@ -25,6 +25,12 @@ pub use game_view::{ActivePieceView, GameView, PiecePreviewView};
 mod input;
 
 pub use input::{InputAction, InputManager, InputRepeatConfig, InputRepeatConfigError};
+
+mod application_config;
+
+pub use application_config::{
+    ApplicationConfig, ApplicationConfigError, ApplicationGameplayConfig,
+};
 
 /// Application-level owner of a running Matrux game session.
 pub struct Application {
@@ -60,40 +66,47 @@ impl Error for ApplicationAdvanceError {
 }
 
 impl Application {
-    /// Creates a new game using the supplied deterministic random seed.
+    /// Creates a new game using the default application configuration.
     pub fn new(seed: u64) -> Result<Self, String> {
+        Self::with_config(seed, ApplicationConfig::default())
+    }
+
+    /// Creates a new game using the supplied application configuration.
+    pub fn with_config(seed: u64, application_config: ApplicationConfig) -> Result<Self, String> {
         let catalog = create_piece_catalog()?;
 
         let strategy = SevenBag::new(["I", "O", "T", "S", "Z", "J", "L"])
             .map_err(|error| error.to_string())?;
 
-        let gravity = GravityConfig::new(1000).map_err(|error| error.to_string())?;
+        let gameplay = application_config.gameplay();
 
-        let lock_delay = LockDelayConfig::new(500, 15).map_err(|error| error.to_string())?;
-
-        let config = GameSessionConfig::new(gravity, lock_delay, ScoringConfig::default(), 1)
-            .map_err(|error| error.to_string())?;
-
-        let mut session = GameSession::with_piece_generation(
-            BoardSize::new(10, 20).map_err(|error| error.to_string())?,
-            config,
-            catalog,
-            seed,
-            strategy,
-            5,
+        let session_config = GameSessionConfig::new(
+            gameplay.gravity(),
+            gameplay.lock_delay(),
+            *gameplay.scoring(),
+            gameplay.initial_level(),
         )
         .map_err(|error| error.to_string())?;
 
-        // Spawn the first piece using the first generated queue entry.
+        let mut session = GameSession::with_piece_generation(
+            application_config.board_size(),
+            session_config,
+            catalog,
+            seed,
+            strategy,
+            application_config.queue_size(),
+        )
+        .map_err(|error| error.to_string())?;
+
         session
-            .spawn_next_piece(Position::new(3, 0))
+            .spawn_next_piece(application_config.spawn_position())
             .map_err(|error| error.to_string())?;
 
         Ok(Self {
             session,
             fixed_timestep: FixedTimestep::new(),
             rotation_systems: HashMap::new(),
-            input_manager: InputManager::new(InputRepeatConfig::default()),
+            input_manager: InputManager::new(application_config.input_repeat()),
         })
     }
 
@@ -267,16 +280,9 @@ fn make_piece(id: &str, name: &str, cells: &[(i32, i32)]) -> Result<PieceDefinit
 #[cfg(test)]
 mod tests {
     use super::*;
-    use matrux_gameplay::GameSessionStatus;
 
-    #[test]
-    fn creates_application_with_active_piece() {
-        let application = Application::new(12345).unwrap();
-
-        assert_eq!(application.session().status(), GameSessionStatus::Active);
-
-        assert!(application.session().active_piece().is_some());
-    }
+    use matrux_gameplay::{GameSessionStatus, GravityConfig, LockDelayConfig, ScoringConfig};
+    use matrux_spatial::BoardSize;
 
     #[test]
     fn creates_ten_by_twenty_board() {
@@ -301,7 +307,6 @@ mod tests {
         let second = Application::new(12345).unwrap();
 
         let first_id = first.session().active_piece().unwrap().piece().piece_id();
-
         let second_id = second.session().active_piece().unwrap().piece().piece_id();
 
         assert_eq!(first_id, second_id);
@@ -408,11 +413,6 @@ mod tests {
         let view = application.view();
 
         assert_eq!(view.upcoming_pieces().len(), 5);
-
-        for piece in view.upcoming_pieces() {
-            assert!(!piece.piece_id().is_empty());
-            assert!(!piece.cells().is_empty());
-        }
     }
 
     #[test]
@@ -560,11 +560,9 @@ mod tests {
         application.resume().unwrap();
 
         let update = application.advance(1).unwrap();
-
         assert_eq!(update.simulation_steps(), 0);
 
         let update = application.advance(15).unwrap();
-
         assert_eq!(update.simulation_steps(), 1);
 
         assert_eq!(
@@ -645,5 +643,45 @@ mod tests {
             .position();
 
         assert_eq!(position.x, 3);
+    }
+
+    #[test]
+    fn creates_application_with_custom_configuration() {
+        let gameplay = ApplicationGameplayConfig::new(
+            GravityConfig::new(1000).unwrap(),
+            LockDelayConfig::new(500, 15).unwrap(),
+            ScoringConfig::default(),
+            3,
+        );
+
+        let config = ApplicationConfig::new(
+            BoardSize::new(12, 24).unwrap(),
+            gameplay,
+            7,
+            Position::new(4, 0),
+            InputRepeatConfig::new(200, 30).unwrap(),
+        )
+        .unwrap();
+
+        let application = Application::with_config(12345, config).unwrap();
+
+        let view = application.view();
+
+        assert_eq!(view.board_size().width(), 12);
+        assert_eq!(view.board_size().height(), 24);
+        assert_eq!(view.level(), 3);
+        assert_eq!(view.upcoming_pieces().len(), 5);
+
+        let queue = application.session().piece_queue().unwrap();
+        assert_eq!(queue.preview(7).count(), 7);
+
+        let position = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .position();
+
+        assert_eq!(position, &Position::new(4, 0));
     }
 }

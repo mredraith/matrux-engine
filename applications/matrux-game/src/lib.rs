@@ -29,6 +29,10 @@ mod renderer;
 
 pub use renderer::Renderer;
 
+mod wgpu_renderer;
+
+pub use wgpu_renderer::WgpuRenderer;
+
 mod input;
 
 pub use input::{InputAction, InputManager, InputRepeatConfig, InputRepeatConfigError};

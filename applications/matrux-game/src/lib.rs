@@ -47,6 +47,10 @@ mod winit_keyboard_input;
 
 pub use winit_keyboard_input::handle_winit_key_event;
 
+mod window;
+
+pub use window::run_windowed;
+
 /// Application-level owner of a running Matrux game session.
 pub struct Application {
     session: GameSession,

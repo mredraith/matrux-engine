@@ -87,6 +87,13 @@ impl GravityTimer {
         self.accumulated_ms = 0;
     }
 
+    /// Changes the gravity interval and discards accumulated time.
+    pub fn set_interval(&mut self, interval_ms: u64) -> Result<(), GravityConfigError> {
+        self.config = GravityConfig::new(interval_ms)?;
+        self.reset();
+        Ok(())
+    }
+
     /// Returns the current gravity configuration.
     pub fn config(&self) -> GravityConfig {
         self.config
@@ -225,5 +232,24 @@ mod tests {
         let mut timer = make_timer(1);
 
         assert_eq!(timer.advance(u64::MAX), u128::from(u64::MAX));
+    }
+
+    #[test]
+    fn changing_interval_resets_accumulated_time() {
+        let mut timer = make_timer(1000);
+
+        timer.advance(750);
+        timer.set_interval(50).unwrap();
+
+        assert_eq!(timer.remaining_ms(), 50);
+    }
+
+    #[test]
+    fn changing_interval_rejects_zero() {
+        let mut timer = make_timer(1000);
+
+        assert_eq!(timer.set_interval(0), Err(GravityConfigError::ZeroInterval));
+
+        assert_eq!(timer.remaining_ms(), 1000);
     }
 }

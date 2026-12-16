@@ -1057,3 +1057,72 @@ fn rejected_pause_and_resume_emit_no_events() {
         vec![GameplayEvent::SessionPaused, GameplayEvent::SessionResumed,]
     );
 }
+
+#[test]
+fn soft_drop_uses_twenty_times_normal_gravity() {
+    let mut session = make_session();
+
+    session.set_soft_drop_active(true);
+
+    assert!(session.soft_drop_active());
+    assert_eq!(session.gravity_timer().config().interval_ms(), 50);
+}
+
+#[test]
+fn disabling_soft_drop_restores_normal_gravity() {
+    let mut session = make_session();
+
+    session.set_soft_drop_active(true);
+    session.set_soft_drop_active(false);
+
+    assert!(!session.soft_drop_active());
+    assert_eq!(session.gravity_timer().config().interval_ms(), 1000);
+}
+
+#[test]
+fn entering_soft_drop_resets_gravity_timer() {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    session
+        .spawn_piece(&definition, Position::new(3, 4))
+        .unwrap();
+
+    session.update(750).unwrap();
+    session.set_soft_drop_active(true);
+
+    assert_eq!(session.gravity_timer().remaining_ms(), 50);
+}
+
+#[test]
+fn exiting_soft_drop_resets_gravity_timer() {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    session
+        .spawn_piece(&definition, Position::new(3, 4))
+        .unwrap();
+
+    session.set_soft_drop_active(true);
+    session.update(32).unwrap();
+
+    session.set_soft_drop_active(false);
+
+    assert_eq!(session.gravity_timer().remaining_ms(), 1000);
+}
+
+#[test]
+fn setting_same_soft_drop_state_does_not_reset_timer() {
+    let mut session = make_session();
+    let definition = make_definition();
+
+    session
+        .spawn_piece(&definition, Position::new(3, 4))
+        .unwrap();
+
+    session.set_soft_drop_active(true);
+    session.update(32).unwrap();
+    session.set_soft_drop_active(true);
+
+    assert_eq!(session.gravity_timer().remaining_ms(), 18);
+}

@@ -205,6 +205,9 @@ impl Application {
         while self.fixed_timestep.has_step() && simulation_steps < MAX_STEPS_PER_ADVANCE {
             self.input_manager.advance_frame();
 
+            self.session
+                .set_soft_drop_active(self.input_manager.soft_drop_held());
+
             let commands = self.input_manager.drain_commands();
             let mut command_error = None;
 
@@ -960,5 +963,66 @@ mod tests {
         assert_eq!(held_piece.piece_id(), outgoing_piece_id);
         assert_eq!(held_piece.cells().len(), 4);
         assert!(!view.hold_available());
+    }
+
+    #[test]
+    fn soft_drop_activates_accelerated_gravity() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.press_input(InputAction::SoftDrop).unwrap();
+        application.advance(16).unwrap();
+
+        assert!(application.session().soft_drop_active());
+        assert_eq!(
+            application.session().gravity_timer().config().interval_ms(),
+            50
+        );
+    }
+
+    #[test]
+    fn soft_drop_remains_active_while_held() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.press_input(InputAction::SoftDrop).unwrap();
+        application.advance(16).unwrap();
+        application.advance(16).unwrap();
+
+        assert!(application.session().soft_drop_active());
+        assert_eq!(application.session().gravity_timer().remaining_ms(), 18);
+    }
+
+    #[test]
+    fn releasing_soft_drop_restores_normal_gravity() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.press_input(InputAction::SoftDrop).unwrap();
+        application.advance(16).unwrap();
+
+        application.release_input(InputAction::SoftDrop);
+        application.advance(16).unwrap();
+
+        assert!(!application.session().soft_drop_active());
+        assert_eq!(
+            application.session().gravity_timer().config().interval_ms(),
+            1000
+        );
+        assert_eq!(application.session().gravity_timer().remaining_ms(), 984);
+    }
+
+    #[test]
+    fn clearing_input_disables_soft_drop() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.press_input(InputAction::SoftDrop).unwrap();
+        application.advance(16).unwrap();
+
+        application.clear_input();
+        application.advance(16).unwrap();
+
+        assert!(!application.session().soft_drop_active());
+        assert_eq!(
+            application.session().gravity_timer().config().interval_ms(),
+            1000
+        );
     }
 }

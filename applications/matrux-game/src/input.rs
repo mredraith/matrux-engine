@@ -19,13 +19,13 @@ impl InputAction {
         match self {
             Self::MoveLeft => GameCommand::MoveLeft,
             Self::MoveRight => GameCommand::MoveRight,
-            Self::SoftDrop => GameCommand::SoftDrop,
+            Self::HardDrop => GameCommand::HardDrop,
+            Self::Hold => GameCommand::Hold,
             Self::RotateClockwise => GameCommand::RotateClockwise,
             Self::RotateCounterClockwise => GameCommand::RotateCounterClockwise,
             Self::Pause => GameCommand::Pause,
             Self::Resume => GameCommand::Resume,
-            Self::HardDrop => GameCommand::HardDrop,
-            Self::Hold => GameCommand::Hold,
+            Self::SoftDrop => unreachable!(),
         }
     }
 
@@ -134,7 +134,7 @@ impl InputManager {
             if is_active_direction && was_active_direction != Some(action) {
                 self.pending_commands.push(action.command());
             }
-        } else {
+        } else if action != InputAction::SoftDrop {
             self.pending_commands.push(action.command());
         }
 
@@ -162,6 +162,11 @@ impl InputManager {
 
             self.pending_commands.push(restored_action.command());
         }
+    }
+
+    /// Returns whether soft drop is currently held.
+    pub fn soft_drop_held(&self) -> bool {
+        self.is_held(InputAction::SoftDrop)
     }
 
     /// Advances horizontal input repetition by one simulation frame.

@@ -131,7 +131,6 @@ impl Application {
         match command {
             GameCommand::MoveLeft => self.move_active_piece(-1, 0),
             GameCommand::MoveRight => self.move_active_piece(1, 0),
-            GameCommand::SoftDrop => self.move_active_piece(0, 1),
 
             GameCommand::RotateClockwise => self.rotate_active_piece(RotationDirection::Clockwise),
 
@@ -280,32 +279,6 @@ mod tests {
 
         assert_eq!(result, ApplicationCommandResult::Applied);
         assert_eq!(new_x, initial_x - 1);
-    }
-
-    #[test]
-    fn soft_drop_moves_active_piece_down_one_cell() {
-        let mut application = Application::new(12345).unwrap();
-
-        let initial_y = application
-            .session()
-            .active_piece()
-            .unwrap()
-            .piece()
-            .position()
-            .y;
-
-        let result = application.handle_command(GameCommand::SoftDrop).unwrap();
-
-        let new_y = application
-            .session()
-            .active_piece()
-            .unwrap()
-            .piece()
-            .position()
-            .y;
-
-        assert_eq!(result, ApplicationCommandResult::Applied);
-        assert_eq!(new_y, initial_y + 1);
     }
 
     #[test]

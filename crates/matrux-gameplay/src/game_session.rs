@@ -335,6 +335,7 @@ pub struct GameSession {
     config: GameSessionConfig,
     board: RectangularBoard,
     gravity_timer: GravityTimer,
+    soft_drop_active: bool,
     score: ScoreState,
     level: u32,
     status: GameSessionStatus,
@@ -354,6 +355,7 @@ impl GameSession {
         Ok(Self {
             board,
             gravity_timer,
+            soft_drop_active: false,
             score: ScoreState::default(),
             level: config.initial_level(),
             status: GameSessionStatus::ReadyToSpawn,
@@ -702,6 +704,33 @@ impl GameSession {
             .ok_or(GameSessionActionError::NoActivePiece)?;
 
         Ok(active_piece.try_rotate_with_system(&self.board, rotation_system, direction)?)
+    }
+
+    /// Enables or disables accelerated gravity.
+    ///
+    /// Changing modes resets the gravity timer so elapsed time from the
+    /// previous mode cannot trigger an unexpected movement.
+    pub fn set_soft_drop_active(&mut self, active: bool) {
+        if self.soft_drop_active == active {
+            return;
+        }
+
+        let interval_ms = if active {
+            (self.config.gravity.interval_ms() / 20).max(1)
+        } else {
+            self.config.gravity.interval_ms()
+        };
+
+        self.gravity_timer
+            .set_interval(interval_ms)
+            .expect("gravity intervals must be greater than zero");
+
+        self.soft_drop_active = active;
+    }
+
+    /// Returns whether accelerated gravity is active.
+    pub const fn soft_drop_active(&self) -> bool {
+        self.soft_drop_active
     }
 
     /// Advances gravity and lock-delay timers for the specified elapsed time.

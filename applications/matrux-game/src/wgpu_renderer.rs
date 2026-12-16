@@ -286,6 +286,64 @@ impl WgpuRenderer {
         }
     }
 
+    fn append_next_piece_previews(
+        &self,
+        vertices: &mut Vec<Vertex>,
+        game_view: &GameView,
+        panel: (f32, f32, f32, f32),
+        cell_size: f32,
+    ) {
+        let (panel_left, board_top, panel_width, board_height) = panel;
+        let viewport_width = self.config.width as f32;
+        let viewport_height = self.config.height as f32;
+
+        let upcoming_pieces = game_view.upcoming_pieces();
+
+        if upcoming_pieces.is_empty() {
+            return;
+        }
+
+        let slot_height = board_height / upcoming_pieces.len() as f32;
+
+        for (index, piece) in upcoming_pieces.iter().enumerate() {
+            if piece.cells().is_empty() {
+                continue;
+            }
+
+            let min_x = piece.cells().iter().map(|cell| cell.x).min().unwrap();
+            let max_x = piece.cells().iter().map(|cell| cell.x).max().unwrap();
+            let min_y = piece.cells().iter().map(|cell| cell.y).min().unwrap();
+            let max_y = piece.cells().iter().map(|cell| cell.y).max().unwrap();
+
+            let preview_cell_size = (cell_size * 0.5).min(slot_height / 4.0);
+
+            let piece_width = (max_x - min_x + 1) as f32 * preview_cell_size;
+            let piece_height = (max_y - min_y + 1) as f32 * preview_cell_size;
+
+            let slot_top = board_top + index as f32 * slot_height;
+
+            let piece_origin_x =
+                panel_left + (panel_width - piece_width) / 2.0 - min_x as f32 * preview_cell_size;
+
+            let piece_origin_y =
+                slot_top + (slot_height - piece_height) / 2.0 - min_y as f32 * preview_cell_size;
+
+            let color = Self::piece_color(piece.piece_id());
+
+            for cell in piece.cells() {
+                Self::append_cell(
+                    vertices,
+                    piece_origin_x + cell.x as f32 * preview_cell_size,
+                    piece_origin_y + cell.y as f32 * preview_cell_size,
+                    preview_cell_size,
+                    viewport_width,
+                    viewport_height,
+                    color,
+                );
+            }
+        }
+    }
+
     fn build_vertices(&self, game_view: &GameView) -> Vec<Vertex> {
         let board = game_view.board();
         let board_size = board.size();
@@ -296,12 +354,12 @@ impl WgpuRenderer {
         let columns = board_size.width() as f32;
         let rows = board_size.height() as f32;
 
-        // Reserve space for the hold panel to the left of the board.
-        let cell_size = (viewport_width / (columns + 4.5)).min(viewport_height / (rows + 2.0));
+        // Reserve space for the hold panel and next-piece panel.
+        let cell_size = (viewport_width / (columns + 9.0)).min(viewport_height / (rows + 2.0));
 
         let board_height = rows * cell_size;
 
-        let layout_width = (columns + 4.5) * cell_size;
+        let layout_width = (columns + 9.0) * cell_size;
         let layout_left = (viewport_width - layout_width) / 2.0;
 
         let origin_x = layout_left + 4.5 * cell_size;
@@ -330,7 +388,7 @@ impl WgpuRenderer {
             );
         }
 
-        // Draw the hold slot once, to the left of the board.
+        // Draw the hold slot to the left of the board.
         Self::append_hold_slot(
             &mut vertices,
             game_view,
@@ -339,6 +397,19 @@ impl WgpuRenderer {
             cell_size,
             viewport_width,
             viewport_height,
+        );
+
+        // Draw next-piece previews to the right of the board.
+        self.append_next_piece_previews(
+            &mut vertices,
+            game_view,
+            (
+                origin_x + (columns + 0.5) * cell_size,
+                origin_y,
+                4.0 * cell_size,
+                board_height,
+            ),
+            cell_size,
         );
 
         // Draw the ghost piece beneath the active piece.
@@ -353,7 +424,6 @@ impl WgpuRenderer {
             ];
 
             for position in ghost.positions() {
-                // Do not draw cells outside the visible board.
                 if board.cell_at(*position).is_none() {
                     continue;
                 }
@@ -386,7 +456,6 @@ impl WgpuRenderer {
 
                 let position = matrux_spatial::Position::new(x, y);
 
-                // Do not draw cells outside the visible board.
                 if board.cell_at(position).is_none() {
                     continue;
                 }

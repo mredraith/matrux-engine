@@ -1,4 +1,3 @@
-
 use crate::GameView;
 
 /// Interface implemented by rendering backends.
@@ -34,7 +33,7 @@ mod tests {
 
     #[test]
     fn renderer_receives_a_snapshot_without_modifying_gameplay() {
-        let mut application = Application::new(12345).unwrap();
+        let application = Application::new(12345).unwrap();
 
         let original_view = application.view();
 

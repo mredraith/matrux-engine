@@ -22,6 +22,10 @@ mod game_view;
 
 pub use game_view::{ActivePieceView, GameView, PiecePreviewView};
 
+mod renderer;
+
+pub use renderer::Renderer;
+
 mod input;
 
 pub use input::{InputAction, InputManager, InputRepeatConfig, InputRepeatConfigError};

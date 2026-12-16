@@ -63,6 +63,8 @@ mod tests {
     use crate::GameView;
     use crate::{InputAction, Renderer};
 
+    use matrux_pieces::RotationSystem;
+
     #[derive(Default)]
     struct TestRenderer {
         rendered_views: Vec<GameView>,
@@ -146,10 +148,20 @@ mod tests {
     }
 
     #[test]
-    fn propagates_application_update_errors() {
+    fn propagates_application_command_errors() {
         let mut application = Application::new(12345).unwrap();
         let mut renderer = TestRenderer::default();
         let mut application_loop = ApplicationLoop;
+
+        let piece_id = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .piece_id()
+            .to_owned();
+
+        application.set_rotation_system(piece_id, RotationSystem::new(vec![]).unwrap());
 
         application
             .press_input(InputAction::RotateClockwise)
@@ -158,7 +170,6 @@ mod tests {
         let result = application_loop.tick(&mut application, &mut renderer, 16);
 
         assert!(matches!(result, Err(ApplicationLoopError::Update(_))));
-
         assert!(renderer.rendered_views.is_empty());
     }
 

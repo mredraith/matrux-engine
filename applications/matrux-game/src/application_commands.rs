@@ -257,12 +257,12 @@ mod tests {
     }
 
     #[test]
-    fn rotation_without_registered_system_returns_configuration_error() {
+    fn default_rotation_system_is_available() {
         let mut application = Application::new(12345).unwrap();
 
         let result = application.handle_command(GameCommand::RotateClockwise);
 
-        assert!(matches!(
+        assert!(!matches!(
             result,
             Err(ApplicationCommandError::RotationSystemNotConfigured { .. })
         ));

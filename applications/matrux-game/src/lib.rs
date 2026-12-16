@@ -18,7 +18,9 @@ use matrux_gameplay::{
     GameSession, GameSessionConfig, GameSessionPauseError, GameSessionStatus, GameSessionUpdate,
     GameSessionUpdateError, GameplayEvent, SevenBag,
 };
-use matrux_pieces::{PieceCatalog, PieceDefinition, PieceShape, RotationSystem};
+use matrux_pieces::{
+    PieceCatalog, PieceDefinition, PieceShape, RotationSystem, standard_srs_rotation_system,
+};
 use matrux_spatial::Position;
 
 mod game_view;
@@ -125,10 +127,20 @@ impl Application {
             .spawn_next_piece(application_config.spawn_position())
             .map_err(|error| error.to_string())?;
 
+        let rotation_systems = ["I", "O", "T", "S", "Z", "J", "L"]
+            .into_iter()
+            .map(|piece_id| {
+                let system = standard_srs_rotation_system(piece_id)
+                    .expect("every standard tetromino must have an SRS rotation system");
+
+                (piece_id.to_owned(), system)
+            })
+            .collect();
+
         Ok(Self {
             session,
             fixed_timestep: FixedTimestep::new(),
-            rotation_systems: HashMap::new(),
+            rotation_systems,
             input_manager: InputManager::new(application_config.input_repeat()),
         })
     }
@@ -620,7 +632,7 @@ mod tests {
     }
 
     #[test]
-    fn input_command_errors_are_returned_by_advance() {
+    fn rotation_input_does_not_report_missing_configuration() {
         let mut application = Application::new(12345).unwrap();
 
         application
@@ -629,7 +641,7 @@ mod tests {
 
         let result = application.advance(16);
 
-        assert!(matches!(
+        assert!(!matches!(
             result,
             Err(ApplicationAdvanceError::Command(
                 ApplicationCommandError::RotationSystemNotConfigured { .. }

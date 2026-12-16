@@ -93,6 +93,11 @@ impl LockDelayTimer {
         self.accumulated_ms = 0;
     }
 
+    /// Marks the lock delay as expired immediately.
+    pub(crate) fn expire(&mut self) {
+        self.accumulated_ms = u128::from(self.config.delay_ms);
+    }
+
     pub fn accumulated_ms(&self) -> u128 {
         self.accumulated_ms
     }

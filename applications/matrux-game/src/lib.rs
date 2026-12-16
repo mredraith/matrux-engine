@@ -65,6 +65,7 @@ pub struct Application {
     input_manager: InputManager,
     rotation_systems: HashMap<String, RotationSystem>,
     spawn_position: Position,
+    pending_hard_drop_distance: Option<u32>,
 }
 
 /// Errors produced while advancing the application.
@@ -155,6 +156,7 @@ impl Application {
             rotation_systems,
             input_manager: InputManager::new(application_config.input_repeat()),
             spawn_position: application_config.spawn_position(),
+            pending_hard_drop_distance: None,
         })
     }
 
@@ -211,7 +213,9 @@ impl Application {
             // An expired piece must be locked before the next simulation step
             // can process another player command.
             if update.lock_delay() == LockDelayUpdate::Expired {
-                self.lock_and_spawn_next_piece()?;
+                let hard_drop_distance = self.pending_hard_drop_distance.take().unwrap_or(0);
+
+                self.lock_and_spawn_next_piece(DropDistances::new(0, hard_drop_distance))?;
 
                 if self.session.status() == GameSessionStatus::GameOver {
                     break;
@@ -294,7 +298,10 @@ impl Application {
         GameView::from_session(&self.session)
     }
 
-    fn lock_and_spawn_next_piece(&mut self) -> Result<(), ApplicationAdvanceError> {
+    fn lock_and_spawn_next_piece(
+        &mut self,
+        drop_distances: DropDistances,
+    ) -> Result<(), ApplicationAdvanceError> {
         // Preview the lock on cloned state to determine the line-clear result
         // before committing the actual gameplay operation.
         let mut preview_piece =
@@ -327,7 +334,7 @@ impl Application {
         let perfect_clear = preview_board.is_empty();
 
         self.session
-            .lock_active_piece(line_clear, perfect_clear, DropDistances::default())
+            .lock_active_piece(line_clear, perfect_clear, drop_distances)
             .map_err(ApplicationAdvanceError::Lock)?;
 
         match self.session.spawn_next_piece(self.spawn_position) {

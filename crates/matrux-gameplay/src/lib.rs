@@ -558,4 +558,43 @@ mod tests {
         assert!(!board.is_occupied(Position::new(3, 5)).unwrap());
         assert!(board.is_occupied(Position::new(4, 5)).unwrap());
     }
+
+    #[test]
+    fn hard_drop_moves_piece_to_bottom_and_expires_timer() {
+        let board = make_board();
+        let piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
+        let config = LockDelayConfig::new(500, 15).unwrap();
+        let mut state = ActivePieceLockState::new(piece, config);
+
+        let distance = state.hard_drop(&board).unwrap();
+
+        assert_eq!(distance, 14);
+        assert!(state.piece().is_grounded(&board).unwrap());
+        assert!(state.lock_timer().is_expired());
+    }
+
+    #[test]
+    fn hard_drop_reports_zero_when_piece_is_already_grounded() {
+        let board = make_board();
+        let piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 18));
+        let config = LockDelayConfig::new(500, 15).unwrap();
+        let mut state = ActivePieceLockState::new(piece, config);
+
+        let distance = state.hard_drop(&board).unwrap();
+
+        assert_eq!(distance, 0);
+        assert!(state.lock_timer().is_expired());
+    }
+
+    #[test]
+    fn hard_dropped_piece_can_be_locked_immediately() {
+        let mut board = make_board();
+        let piece = ActivePiece::new("test_piece", make_square(), Position::new(3, 4));
+        let config = LockDelayConfig::new(500, 15).unwrap();
+        let mut state = ActivePieceLockState::new(piece, config);
+
+        state.hard_drop(&board).unwrap();
+
+        assert!(state.lock_into_board(&mut board).is_ok());
+    }
 }

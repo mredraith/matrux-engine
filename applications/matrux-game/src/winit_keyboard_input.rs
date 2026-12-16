@@ -40,6 +40,7 @@ fn map_key_code(key_code: KeyCode) -> Option<KeyboardKey> {
         KeyCode::KeyX => Some(KeyboardKey::KeyX),
         KeyCode::Escape => Some(KeyboardKey::Escape),
         KeyCode::Enter => Some(KeyboardKey::Enter),
+        KeyCode::Space => Some(KeyboardKey::Space),
         _ => None,
     }
 }
@@ -72,7 +73,7 @@ mod tests {
     #[test]
     fn ignores_unsupported_physical_keys() {
         assert_eq!(map_key_code(KeyCode::KeyA), None);
-        assert_eq!(map_key_code(KeyCode::Space), None);
+        assert_eq!(map_key_code(KeyCode::Space), Some(KeyboardKey::Space));
     }
 
     #[test]

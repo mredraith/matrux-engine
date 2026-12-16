@@ -87,6 +87,16 @@ impl Application {
                 .resume()
                 .map(|()| ApplicationCommandResult::Applied)
                 .map_err(ApplicationCommandError::Pause),
+            GameCommand::HardDrop => {
+                let distance = self
+                    .session
+                    .hard_drop_active_piece()
+                    .map_err(ApplicationCommandError::Action)?;
+
+                self.pending_hard_drop_distance = Some(distance);
+
+                Ok(ApplicationCommandResult::Applied)
+            }
         }
     }
 

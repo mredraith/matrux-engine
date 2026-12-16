@@ -559,6 +559,21 @@ impl GameSession {
         Ok(())
     }
 
+    /// Drops the active piece to its lowest valid position.
+    /// Returns the number of cells moved.
+    pub fn hard_drop_active_piece(&mut self) -> Result<u32, GameSessionActionError> {
+        if self.status != GameSessionStatus::Active {
+            return Err(GameSessionActionError::InvalidStatus(self.status));
+        }
+
+        let active_piece = self
+            .active_piece
+            .as_mut()
+            .ok_or(GameSessionActionError::NoActivePiece)?;
+
+        active_piece.hard_drop(&self.board).map_err(Into::into)
+    }
+
     /// Attempts to rotate the active piece using the supplied rotation system.
     pub fn try_rotate_active_piece(
         &mut self,

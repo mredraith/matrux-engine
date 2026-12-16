@@ -7,6 +7,7 @@ pub enum GameCommand {
     MoveLeft,
     MoveRight,
     SoftDrop,
+    HardDrop,
     RotateClockwise,
     RotateCounterClockwise,
     Pause,

@@ -205,6 +205,39 @@ impl ActivePieceLockState {
         Ok(positions)
     }
 
+    /// Moves the active piece to its lowest valid position and expires
+    /// its lock timer immediately.
+    ///
+    /// Returns the number of cells travelled.
+    /// The piece and timer remain unchanged if an unexpected placement
+    /// error occurs.
+    pub fn hard_drop(&mut self, board: &RectangularBoard) -> Result<u32, ActivePieceLockError> {
+        self.ensure_not_expired()?;
+
+        let mut staged_piece = self.piece.clone();
+        let mut distance = 0_u32;
+
+        loop {
+            match staged_piece.try_move_by(board, 0, 1) {
+                Ok(()) => {
+                    distance = distance.saturating_add(1);
+                }
+
+                Err(crate::PlacementError::OutOfBounds(_))
+                | Err(crate::PlacementError::Occupied(_)) => {
+                    break;
+                }
+
+                Err(error) => return Err(ActivePieceLockError::Placement(error)),
+            }
+        }
+
+        self.piece = staged_piece;
+        self.timer.expire();
+
+        Ok(distance)
+    }
+
     /// Locks the piece into the board and clears all completed rows.
     ///
     /// The returned locked positions refer to the board before clearing.

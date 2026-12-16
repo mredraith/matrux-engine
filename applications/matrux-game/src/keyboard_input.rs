@@ -9,6 +9,7 @@ pub enum KeyboardKey {
     ArrowRight,
     ArrowDown,
     ArrowUp,
+    Space,
     KeyZ,
     KeyX,
     Escape,
@@ -36,6 +37,7 @@ impl Default for KeyboardInput {
         input.bind(KeyboardKey::KeyZ, InputAction::RotateCounterClockwise);
         input.bind(KeyboardKey::Escape, InputAction::Pause);
         input.bind(KeyboardKey::Enter, InputAction::Resume);
+        input.bind(KeyboardKey::Space, InputAction::HardDrop);
 
         input
     }

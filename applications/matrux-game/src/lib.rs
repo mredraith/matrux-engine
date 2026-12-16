@@ -146,6 +146,14 @@ impl Application {
             .spawn_next_piece(application_config.spawn_position())
             .map_err(|error| error.to_string())?;
 
+        let active_piece = session.active_piece().expect("piece was just spawned");
+
+        tracing::info!(
+            piece_id = active_piece.piece().piece_id(),
+            position = ?active_piece.piece().position(),
+            "Initial piece spawned"
+        );
+
         let rotation_systems = ["I", "O", "T", "S", "Z", "J", "L"]
             .into_iter()
             .map(|piece_id| {
@@ -267,6 +275,7 @@ impl Application {
     /// Held inputs, pending commands, and accumulated simulation time are cleared.
     pub fn pause(&mut self) -> Result<(), GameSessionPauseError> {
         self.session.pause()?;
+        tracing::info!("Game paused");
 
         self.clear_input();
         self.fixed_timestep.clear();
@@ -276,7 +285,11 @@ impl Application {
 
     /// Resumes a paused game session.
     pub fn resume(&mut self) -> Result<(), GameSessionPauseError> {
-        self.session.resume()
+        self.session.resume()?;
+
+        tracing::info!("Game resumed");
+
+        Ok(())
     }
 
     /// Registers a newly pressed logical input.
@@ -362,18 +375,40 @@ impl Application {
 
         let perfect_clear = preview_board.is_empty();
 
+        let locked_piece_id = preview_piece.piece().piece_id().to_owned();
+
         self.session
             .lock_active_piece(line_clear, perfect_clear, drop_distances)
             .map_err(ApplicationAdvanceError::Lock)?;
 
-        match self.session.spawn_next_piece(self.spawn_position) {
-            Ok(()) => Ok(()),
+        tracing::info!(
+            piece_id = %locked_piece_id,
+            lines_cleared = cleared_count,
+            perfect_clear,
+            "Piece locked"
+        );
 
-            // A blocked spawn is a normal Game Over condition. The gameplay
-            // session has already recorded that state and emitted its event.
+        match self.session.spawn_next_piece(self.spawn_position) {
+            Ok(()) => {
+                let active_piece = self.session.active_piece().expect("piece was just spawned");
+
+                tracing::info!(
+                    piece_id = active_piece.piece().piece_id(),
+                    position = ?active_piece.piece().position(),
+                    "Next piece spawned"
+                );
+
+                Ok(())
+            }
+
+            // A blocked spawn is a normal Game Over condition.
             Err(GameSessionQueuedSpawnError::Spawn(_))
                 if self.session.status() == GameSessionStatus::GameOver =>
             {
+                tracing::warn!(
+                    score = ?self.session.score(),
+                    "Game over: next piece could not spawn"
+                );
                 self.clear_input();
                 self.fixed_timestep.clear();
                 Ok(())

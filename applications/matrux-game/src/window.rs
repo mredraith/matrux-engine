@@ -51,7 +51,7 @@ impl ApplicationHandler for WindowApplication {
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
             Err(error) => {
-                eprintln!("Failed to create window: {error}");
+                tracing::error!(error = %error, "Failed to create window");
                 event_loop.exit();
                 return;
             }
@@ -60,7 +60,7 @@ impl ApplicationHandler for WindowApplication {
         let renderer = match pollster::block_on(WgpuRenderer::new(window.clone())) {
             Ok(renderer) => renderer,
             Err(error) => {
-                eprintln!("Failed to initialize graphics: {error}");
+                tracing::error!(error = %error, "Failed to initialize graphics");
                 event_loop.exit();
                 return;
             }
@@ -88,6 +88,7 @@ impl ApplicationHandler for WindowApplication {
         match event {
             WindowEvent::CloseRequested => {
                 event_loop.exit();
+                tracing::info!("Window close requested");
             }
 
             WindowEvent::Resized(size) => {
@@ -109,7 +110,7 @@ impl ApplicationHandler for WindowApplication {
                 if let Err(error) =
                     handle_winit_key_event(&mut self.application, &mut self.keyboard, &event)
                 {
-                    eprintln!("Keyboard input failed: {error}");
+                    tracing::error!(error = %error, "Keyboard input failed");
                     event_loop.exit();
                 }
             }
@@ -122,7 +123,7 @@ impl ApplicationHandler for WindowApplication {
                 let view = self.application.view();
 
                 if let Err(error) = renderer.render(&view) {
-                    eprintln!("Rendering failed: {error}");
+                    tracing::error!(error = %error, "Rendering failed");
                     event_loop.exit();
                 }
             }
@@ -142,7 +143,7 @@ impl ApplicationHandler for WindowApplication {
         self.last_update = now;
 
         if let Err(error) = self.application.advance(elapsed) {
-            eprintln!("Application update failed: {error}");
+            tracing::error!(error = %error, "Application update failed");
             event_loop.exit();
             return;
         }

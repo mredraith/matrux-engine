@@ -1,6 +1,9 @@
 mod application_commands;
+mod application_loop;
 mod fixed_timestep;
 mod game_command;
+
+pub use application_loop::{ApplicationLoop, ApplicationLoopError};
 
 pub use application_commands::{ApplicationCommandError, ApplicationCommandResult};
 pub use game_command::GameCommand;

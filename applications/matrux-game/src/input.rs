@@ -25,7 +25,7 @@ impl InputAction {
             Self::RotateCounterClockwise => GameCommand::RotateCounterClockwise,
             Self::Pause => GameCommand::Pause,
             Self::Resume => GameCommand::Resume,
-            Self::SoftDrop => unreachable!(),
+            Self::SoftDrop => GameCommand::SoftDrop,
         }
     }
 
@@ -134,7 +134,7 @@ impl InputManager {
             if is_active_direction && was_active_direction != Some(action) {
                 self.pending_commands.push(action.command());
             }
-        } else if action != InputAction::SoftDrop {
+        } else {
             self.pending_commands.push(action.command());
         }
 
@@ -444,5 +444,15 @@ mod tests {
         }
 
         assert!(input.drain_commands().is_empty());
+    }
+
+    #[test]
+    fn soft_drop_press_generates_immediate_command() {
+        let mut input = create_input_manager();
+
+        assert!(input.press(InputAction::SoftDrop));
+        assert!(!input.press(InputAction::SoftDrop));
+
+        assert_eq!(input.drain_commands(), vec![GameCommand::SoftDrop]);
     }
 }

@@ -966,12 +966,29 @@ mod tests {
     }
 
     #[test]
-    fn soft_drop_activates_accelerated_gravity() {
+    fn soft_drop_immediately_moves_piece_down_one_cell() {
         let mut application = Application::new(12345).unwrap();
+
+        let initial_y = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .position()
+            .y;
 
         application.press_input(InputAction::SoftDrop).unwrap();
         application.advance(16).unwrap();
 
+        let updated_y = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .position()
+            .y;
+
+        assert_eq!(updated_y, initial_y + 1);
         assert!(application.session().soft_drop_active());
         assert_eq!(
             application.session().gravity_timer().config().interval_ms(),

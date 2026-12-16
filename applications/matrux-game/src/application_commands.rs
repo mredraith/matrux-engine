@@ -132,6 +132,8 @@ impl Application {
             GameCommand::MoveLeft => self.move_active_piece(-1, 0),
             GameCommand::MoveRight => self.move_active_piece(1, 0),
 
+            GameCommand::SoftDrop => self.move_active_piece(0, 1),
+
             GameCommand::RotateClockwise => self.rotate_active_piece(RotationDirection::Clockwise),
 
             GameCommand::RotateCounterClockwise => {

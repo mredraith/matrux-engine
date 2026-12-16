@@ -54,7 +54,7 @@ pub fn standard_srs_rotation_system(piece_id: &str) -> Option<RotationSystem> {
     const O_KICKS: [[(i32, i32); 5]; 8] = [[ZERO; 5]; 8];
 
     let (pivot, kick_sets) = match piece_id {
-        "I" => (RotationPivot::new(4, 3), I_KICKS),
+        "I" => (RotationPivot::new(3, 3), I_KICKS),
         "O" => (RotationPivot::new(2, 2), O_KICKS),
         "T" | "S" | "Z" | "J" | "L" => (RotationPivot::new(3, 3), JLSTZ_KICKS),
         _ => return None,
@@ -151,7 +151,7 @@ mod tests {
             system
                 .rules()
                 .iter()
-                .all(|rule| rule.pivot() == RotationPivot::new(4, 3))
+                .all(|rule| rule.pivot() == RotationPivot::new(3, 3))
         );
     }
 

@@ -15,8 +15,9 @@ use std::fmt;
 use fixed_timestep::{FixedTimestep, MAX_STEPS_PER_ADVANCE, STEP_MS};
 
 use matrux_gameplay::{
-    GameSession, GameSessionConfig, GameSessionPauseError, GameSessionStatus, GameSessionUpdate,
-    GameSessionUpdateError, GameplayEvent, SevenBag,
+    DropDistances, GameSession, GameSessionConfig, GameSessionLockError, GameSessionPauseError,
+    GameSessionQueuedSpawnError, GameSessionStatus, GameSessionUpdate, GameSessionUpdateError,
+    GameplayEvent, LineClear, LockDelayUpdate, SevenBag,
 };
 use matrux_pieces::{
     PieceCatalog, PieceDefinition, PieceShape, RotationSystem, standard_srs_rotation_system,
@@ -63,6 +64,7 @@ pub struct Application {
     fixed_timestep: FixedTimestep,
     input_manager: InputManager,
     rotation_systems: HashMap<String, RotationSystem>,
+    spawn_position: Position,
 }
 
 /// Errors produced while advancing the application.
@@ -70,13 +72,20 @@ pub struct Application {
 pub enum ApplicationAdvanceError {
     Command(ApplicationCommandError),
     Update(GameSessionUpdateError),
+    Lock(GameSessionLockError),
+    Spawn(GameSessionQueuedSpawnError),
+    UnsupportedLineClearCount(usize),
 }
-
 impl fmt::Display for ApplicationAdvanceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Command(error) => write!(f, "input command failed: {error}"),
             Self::Update(error) => write!(f, "gameplay update failed: {error}"),
+            Self::Lock(error) => write!(f, "automatic piece locking failed: {error}"),
+            Self::Spawn(error) => write!(f, "automatic piece spawning failed: {error}"),
+            Self::UnsupportedLineClearCount(count) => {
+                write!(f, "unsupported line clear count: {count}")
+            }
         }
     }
 }
@@ -86,6 +95,9 @@ impl Error for ApplicationAdvanceError {
         match self {
             Self::Command(error) => Some(error),
             Self::Update(error) => Some(error),
+            Self::Lock(error) => Some(error),
+            Self::Spawn(error) => Some(error),
+            Self::UnsupportedLineClearCount(_) => None,
         }
     }
 }
@@ -142,6 +154,7 @@ impl Application {
             fixed_timestep: FixedTimestep::new(),
             rotation_systems,
             input_manager: InputManager::new(application_config.input_repeat()),
+            spawn_position: application_config.spawn_position(),
         })
     }
 
@@ -156,7 +169,10 @@ impl Application {
         &mut self,
         elapsed_ms: u64,
     ) -> Result<ApplicationUpdate, ApplicationAdvanceError> {
-        if self.session.status() == GameSessionStatus::Paused {
+        if matches!(
+            self.session.status(),
+            GameSessionStatus::Paused | GameSessionStatus::GameOver
+        ) {
             return Ok(ApplicationUpdate {
                 simulation_steps: 0,
                 last_session_update: None,
@@ -191,6 +207,16 @@ impl Application {
 
             simulation_steps += 1;
             last_session_update = Some(update);
+
+            // An expired piece must be locked before the next simulation step
+            // can process another player command.
+            if update.lock_delay() == LockDelayUpdate::Expired {
+                self.lock_and_spawn_next_piece()?;
+
+                if self.session.status() == GameSessionStatus::GameOver {
+                    break;
+                }
+            }
 
             if let Some(error) = command_error {
                 return Err(ApplicationAdvanceError::Command(error));
@@ -266,6 +292,59 @@ impl Application {
     /// Creates an immutable snapshot of the current game state.
     pub fn view(&self) -> GameView {
         GameView::from_session(&self.session)
+    }
+
+    fn lock_and_spawn_next_piece(&mut self) -> Result<(), ApplicationAdvanceError> {
+        // Preview the lock on cloned state to determine the line-clear result
+        // before committing the actual gameplay operation.
+        let mut preview_piece =
+            self.session
+                .active_piece()
+                .cloned()
+                .ok_or(ApplicationAdvanceError::Lock(
+                    GameSessionLockError::NoActivePiece,
+                ))?;
+
+        let mut preview_board = self.session.board().clone();
+
+        let preview_result = preview_piece
+            .lock_into_board_and_clear_rows(&mut preview_board)
+            .map_err(|error| ApplicationAdvanceError::Lock(GameSessionLockError::Piece(error)))?;
+
+        let cleared_count = preview_result.cleared_rows.len();
+
+        let line_clear = match cleared_count {
+            0 => None,
+            1 => Some(LineClear::Single),
+            2 => Some(LineClear::Double),
+            3 => Some(LineClear::Triple),
+            4 => Some(LineClear::Quad),
+            count => {
+                return Err(ApplicationAdvanceError::UnsupportedLineClearCount(count));
+            }
+        };
+
+        let perfect_clear = preview_board.is_empty();
+
+        self.session
+            .lock_active_piece(line_clear, perfect_clear, DropDistances::default())
+            .map_err(ApplicationAdvanceError::Lock)?;
+
+        match self.session.spawn_next_piece(self.spawn_position) {
+            Ok(()) => Ok(()),
+
+            // A blocked spawn is a normal Game Over condition. The gameplay
+            // session has already recorded that state and emitted its event.
+            Err(GameSessionQueuedSpawnError::Spawn(_))
+                if self.session.status() == GameSessionStatus::GameOver =>
+            {
+                self.clear_input();
+                self.fixed_timestep.clear();
+                Ok(())
+            }
+
+            Err(error) => Err(ApplicationAdvanceError::Spawn(error)),
+        }
     }
 }
 

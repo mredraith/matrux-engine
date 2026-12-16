@@ -33,7 +33,15 @@ impl Renderer for ConsoleRenderer {
 }
 
 fn main() {
-    let application = Application::new(12345).expect("failed to initialize Matrux Engine");
+    let mut seed_bytes = [0u8; 8];
+
+    getrandom::fill(&mut seed_bytes).expect("failed to obtain random seed from operating system");
+
+    let seed = u64::from_ne_bytes(seed_bytes);
+
+    println!("Random seed: {seed}");
+
+    let application = Application::new(seed).expect("failed to initialize Matrux Engine");
 
     let view = application.view();
     let mut renderer = ConsoleRenderer;

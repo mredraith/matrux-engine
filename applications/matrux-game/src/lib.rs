@@ -39,6 +39,10 @@ pub use application_config::{
     ApplicationConfig, ApplicationConfigError, ApplicationGameplayConfig,
 };
 
+mod keyboard_input;
+
+pub use keyboard_input::{KeyboardInput, KeyboardKey};
+
 /// Application-level owner of a running Matrux game session.
 pub struct Application {
     session: GameSession,

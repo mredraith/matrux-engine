@@ -32,7 +32,9 @@ use matrux_spatial::Position;
 
 mod game_view;
 
-pub use game_view::{ActivePieceView, BoardCellView, BoardView, GameView, PiecePreviewView};
+pub use game_view::{
+    ActivePieceView, BoardCellView, BoardView, GameView, GhostPieceView, PiecePreviewView,
+};
 
 mod renderer;
 
@@ -863,5 +865,23 @@ mod tests {
             .position();
 
         assert_eq!(position, &Position::new(4, 0));
+    }
+
+    #[test]
+    fn view_contains_ghost_piece() {
+        let application = Application::new(12345).unwrap();
+
+        let view = application.view();
+        let ghost_piece = view.ghost_piece().unwrap();
+
+        assert_eq!(ghost_piece.positions().len(), 4);
+        assert_eq!(
+            ghost_piece.piece_id(),
+            view.active_piece().unwrap().piece_id()
+        );
+
+        for position in ghost_piece.positions() {
+            assert!(view.board().cell_at(*position).is_some());
+        }
     }
 }

@@ -239,6 +239,36 @@ impl WgpuRenderer {
             );
         }
 
+        // Draw the ghost piece beneath the active piece.
+        if let Some(ghost) = game_view.ghost_piece() {
+            let piece_color = Self::piece_color(ghost.piece_id());
+
+            // Use a muted version of the piece color.
+            let ghost_color = [
+                piece_color[0] * 0.45,
+                piece_color[1] * 0.45,
+                piece_color[2] * 0.45,
+                1.0,
+            ];
+
+            for position in ghost.positions() {
+                // Do not draw cells outside the visible board.
+                if board.cell_at(*position).is_none() {
+                    continue;
+                }
+
+                Self::append_cell(
+                    &mut vertices,
+                    origin_x + position.x as f32 * cell_size,
+                    origin_y + position.y as f32 * cell_size,
+                    cell_size,
+                    viewport_width,
+                    viewport_height,
+                    ghost_color,
+                );
+            }
+        }
+
         // Draw the active piece over the board.
         if let Some(piece) = game_view.active_piece() {
             let color = Self::piece_color(piece.piece_id());

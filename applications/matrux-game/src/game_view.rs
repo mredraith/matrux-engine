@@ -10,6 +10,7 @@ use matrux_spatial::{BoardSize, Position, RectangularBoard};
 pub struct GameView {
     board: BoardView,
     active_piece: Option<ActivePieceView>,
+    ghost_piece: Option<GhostPieceView>,
     upcoming_pieces: Vec<PiecePreviewView>,
     score: u64,
     level: u32,
@@ -39,6 +40,13 @@ impl GameView {
             }
         });
 
+        let ghost_piece = session.active_piece().map(|state| GhostPieceView {
+            piece_id: state.piece().piece_id().to_owned(),
+            positions: state
+                .ghost_positions(session.board())
+                .expect("ghost position calculation must succeed for a valid active piece"),
+        });
+
         let upcoming_pieces = match (session.piece_queue(), session.piece_catalog()) {
             (Some(queue), Some(catalog)) => queue
                 .preview(5)
@@ -61,6 +69,7 @@ impl GameView {
         Self {
             board,
             active_piece,
+            ghost_piece,
             upcoming_pieces,
             score: session.score().total_score(),
             level: session.level(),
@@ -97,6 +106,10 @@ impl GameView {
 
     pub const fn status(&self) -> GameSessionStatus {
         self.status
+    }
+
+    pub fn ghost_piece(&self) -> Option<&GhostPieceView> {
+        self.ghost_piece.as_ref()
     }
 }
 
@@ -199,6 +212,24 @@ impl ActivePieceView {
 
     pub const fn orientation(&self) -> PieceOrientation {
         self.orientation
+    }
+}
+
+/// Presentation data for the projected landing position of the active piece.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GhostPieceView {
+    piece_id: String,
+    positions: Vec<Position>,
+}
+
+impl GhostPieceView {
+    pub fn piece_id(&self) -> &str {
+        &self.piece_id
+    }
+
+    /// Returns the ghost piece's board-space positions.
+    pub fn positions(&self) -> &[Position] {
+        &self.positions
     }
 }
 

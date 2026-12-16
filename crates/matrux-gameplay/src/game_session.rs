@@ -325,6 +325,8 @@ pub struct GameSession {
     level: u32,
     status: GameSessionStatus,
     active_piece: Option<ActivePieceLockState>,
+    held_piece_id: Option<String>,
+    hold_available: bool,
     piece_generation: Option<SessionPieceGeneration>,
     events: Vec<GameplayEvent>,
 }
@@ -342,6 +344,8 @@ impl GameSession {
             level: config.initial_level(),
             status: GameSessionStatus::ReadyToSpawn,
             active_piece: None,
+            held_piece_id: None,
+            hold_available: true,
             config,
             piece_generation: None,
             events: Vec::new(),
@@ -728,6 +732,7 @@ impl GameSession {
         self.score = staged_score;
         self.active_piece = None;
         self.status = GameSessionStatus::ReadyToSpawn;
+        self.hold_available = true;
 
         // Publish events only after the state transition is committed.
         self.events.push(GameplayEvent::PieceLocked {
@@ -784,6 +789,16 @@ impl GameSession {
     /// Returns the active piece, if one exists.
     pub const fn active_piece(&self) -> Option<&ActivePieceLockState> {
         self.active_piece.as_ref()
+    }
+
+    /// Returns the ID of the currently held piece, if one exists.
+    pub fn held_piece_id(&self) -> Option<&str> {
+        self.held_piece_id.as_deref()
+    }
+
+    /// Returns whether the current piece can be held.
+    pub const fn hold_available(&self) -> bool {
+        self.hold_available
     }
 
     /// Returns the piece queue, if piece generation is configured.

@@ -198,6 +198,94 @@ impl WgpuRenderer {
         ]);
     }
 
+    fn append_hold_slot(
+        vertices: &mut Vec<Vertex>,
+        game_view: &GameView,
+        board_origin_x: f32,
+        board_origin_y: f32,
+        cell_size: f32,
+        viewport_width: f32,
+        viewport_height: f32,
+    ) {
+        let slot_left = board_origin_x - 4.0 * cell_size;
+        let slot_top = board_origin_y + cell_size;
+        let slot_size = 3.5 * cell_size;
+
+        // The slot corners indicate whether holding is currently available.
+        let marker_size = (cell_size * 0.3).max(3.0);
+
+        let marker_color = if game_view.hold_available() {
+            [0.2, 0.75, 0.5, 1.0]
+        } else {
+            [0.3, 0.33, 0.4, 1.0]
+        };
+
+        let right = slot_left + slot_size - marker_size;
+        let bottom = slot_top + slot_size - marker_size;
+
+        let corners = [
+            (slot_left, slot_top),
+            (right, slot_top),
+            (slot_left, bottom),
+            (right, bottom),
+        ];
+
+        for (x, y) in corners {
+            Self::append_cell(
+                vertices,
+                x,
+                y,
+                marker_size,
+                viewport_width,
+                viewport_height,
+                marker_color,
+            );
+        }
+
+        // Draw the held piece centered inside the slot.
+        let Some(piece) = game_view.held_piece() else {
+            return;
+        };
+
+        if piece.cells().is_empty() {
+            return;
+        }
+
+        let min_x = piece.cells().iter().map(|cell| cell.x).min().unwrap();
+        let max_x = piece.cells().iter().map(|cell| cell.x).max().unwrap();
+        let min_y = piece.cells().iter().map(|cell| cell.y).min().unwrap();
+        let max_y = piece.cells().iter().map(|cell| cell.y).max().unwrap();
+
+        let preview_cell_size = cell_size * 0.62;
+
+        let piece_width = (max_x - min_x + 1) as f32 * preview_cell_size;
+        let piece_height = (max_y - min_y + 1) as f32 * preview_cell_size;
+
+        let piece_origin_x =
+            slot_left + (slot_size - piece_width) / 2.0 - min_x as f32 * preview_cell_size;
+
+        let piece_origin_y =
+            slot_top + (slot_size - piece_height) / 2.0 - min_y as f32 * preview_cell_size;
+
+        let color = if game_view.hold_available() {
+            Self::piece_color(piece.piece_id())
+        } else {
+            [0.35, 0.37, 0.42, 1.0]
+        };
+
+        for cell in piece.cells() {
+            Self::append_cell(
+                vertices,
+                piece_origin_x + cell.x as f32 * preview_cell_size,
+                piece_origin_y + cell.y as f32 * preview_cell_size,
+                preview_cell_size,
+                viewport_width,
+                viewport_height,
+                color,
+            );
+        }
+    }
+
     fn build_vertices(&self, game_view: &GameView) -> Vec<Vertex> {
         let board = game_view.board();
         let board_size = board.size();
@@ -208,12 +296,15 @@ impl WgpuRenderer {
         let columns = board_size.width() as f32;
         let rows = board_size.height() as f32;
 
-        let cell_size = (viewport_width / (columns + 2.0)).min(viewport_height / (rows + 2.0));
+        // Reserve space for the hold panel to the left of the board.
+        let cell_size = (viewport_width / (columns + 4.5)).min(viewport_height / (rows + 2.0));
 
-        let board_width = columns * cell_size;
         let board_height = rows * cell_size;
 
-        let origin_x = (viewport_width - board_width) / 2.0;
+        let layout_width = (columns + 4.5) * cell_size;
+        let layout_left = (viewport_width - layout_width) / 2.0;
+
+        let origin_x = layout_left + 4.5 * cell_size;
         let origin_y = (viewport_height - board_height) / 2.0;
 
         let mut vertices = Vec::new();
@@ -239,11 +330,21 @@ impl WgpuRenderer {
             );
         }
 
+        // Draw the hold slot once, to the left of the board.
+        Self::append_hold_slot(
+            &mut vertices,
+            game_view,
+            origin_x,
+            origin_y,
+            cell_size,
+            viewport_width,
+            viewport_height,
+        );
+
         // Draw the ghost piece beneath the active piece.
         if let Some(ghost) = game_view.ghost_piece() {
             let piece_color = Self::piece_color(ghost.piece_id());
 
-            // Use a muted version of the piece color.
             let ghost_color = [
                 piece_color[0] * 0.45,
                 piece_color[1] * 0.45,

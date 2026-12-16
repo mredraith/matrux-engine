@@ -15,6 +15,8 @@ pub struct GameView {
     score: u64,
     level: u32,
     status: GameSessionStatus,
+    held_piece: Option<PiecePreviewView>,
+    hold_available: bool,
 }
 
 impl GameView {
@@ -47,6 +49,19 @@ impl GameView {
                 .expect("ghost position calculation must succeed for a valid active piece"),
         });
 
+        let held_piece = session.held_piece_id().and_then(|piece_id| {
+            let catalog = session.piece_catalog()?;
+            let definition = catalog.get(piece_id)?;
+
+            Some(PiecePreviewView {
+                piece_id: definition.id().to_owned(),
+                name: definition.name().to_owned(),
+                cells: definition.shape().cells().to_vec(),
+            })
+        });
+
+        let hold_available = session.hold_available();
+
         let upcoming_pieces = match (session.piece_queue(), session.piece_catalog()) {
             (Some(queue), Some(catalog)) => queue
                 .preview(5)
@@ -74,6 +89,8 @@ impl GameView {
             score: session.score().total_score(),
             level: session.level(),
             status: session.status(),
+            held_piece,
+            hold_available,
         }
     }
 
@@ -94,6 +111,16 @@ impl GameView {
 
     pub fn upcoming_pieces(&self) -> &[PiecePreviewView] {
         &self.upcoming_pieces
+    }
+
+    /// Returns the held piece, if the hold slot is occupied.
+    pub fn held_piece(&self) -> Option<&PiecePreviewView> {
+        self.held_piece.as_ref()
+    }
+
+    /// Returns whether the current piece can still be held.
+    pub const fn hold_available(&self) -> bool {
+        self.hold_available
     }
 
     pub const fn score(&self) -> u64 {

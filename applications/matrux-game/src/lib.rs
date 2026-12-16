@@ -930,4 +930,35 @@ mod tests {
             active_piece_id
         );
     }
+
+    #[test]
+    fn view_starts_with_an_empty_available_hold_slot() {
+        let application = Application::new(12345).unwrap();
+        let view = application.view();
+
+        assert!(view.held_piece().is_none());
+        assert!(view.hold_available());
+    }
+
+    #[test]
+    fn view_contains_held_piece_after_hold_command() {
+        let mut application = Application::new(12345).unwrap();
+
+        let outgoing_piece_id = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .piece_id()
+            .to_owned();
+
+        application.handle_command(GameCommand::Hold).unwrap();
+
+        let view = application.view();
+        let held_piece = view.held_piece().unwrap();
+
+        assert_eq!(held_piece.piece_id(), outgoing_piece_id);
+        assert_eq!(held_piece.cells().len(), 4);
+        assert!(!view.hold_available());
+    }
 }

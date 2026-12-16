@@ -192,6 +192,11 @@ impl From<SpawnError> for GameSessionSpawnError {
 pub enum GameSessionActionError {
     InvalidStatus(GameSessionStatus),
     NoActivePiece,
+    HoldUnavailable,
+    GenerationNotConfigured,
+    EmptyQueue,
+    UnknownPieceId(String),
+    Spawn(SpawnError),
     Piece(ActivePieceLockError),
 }
 
@@ -206,6 +211,15 @@ impl std::fmt::Display for GameSessionActionError {
             }
             Self::NoActivePiece => write!(f, "there is no active piece"),
             Self::Piece(error) => write!(f, "active piece action failed: {error:?}"),
+            Self::HoldUnavailable => write!(f, "the current piece has already been held"),
+            Self::GenerationNotConfigured => {
+                write!(f, "piece generation is not configured")
+            }
+            Self::EmptyQueue => write!(f, "piece queue is empty"),
+            Self::UnknownPieceId(id) => {
+                write!(f, "piece catalog does not contain piece ID: {id}")
+            }
+            Self::Spawn(error) => write!(f, "held piece could not spawn: {error}"),
         }
     }
 }
@@ -538,6 +552,100 @@ impl GameSession {
         self.gravity_timer.reset();
         self.active_piece = Some(ActivePieceLockState::new(piece, self.config.lock_delay()));
         self.status = GameSessionStatus::Active;
+        self.events.push(spawned_event);
+
+        Ok(())
+    }
+
+    /// Holds the active piece or swaps it with the previously held piece.
+    ///
+    /// A piece can only be held once until the next piece is locked.
+    /// Held pieces spawn at the configured position in their default orientation.
+    pub fn hold_active_piece(&mut self, origin: Position) -> Result<(), GameSessionActionError> {
+        if self.status != GameSessionStatus::Active {
+            return Err(GameSessionActionError::InvalidStatus(self.status));
+        }
+
+        if !self.hold_available {
+            return Err(GameSessionActionError::HoldUnavailable);
+        }
+
+        let outgoing_piece_id = self
+            .active_piece
+            .as_ref()
+            .ok_or(GameSessionActionError::NoActivePiece)?
+            .piece()
+            .piece_id()
+            .to_owned();
+
+        let consume_queue = self.held_piece_id.is_none();
+
+        let spawn_result = {
+            let generation = self
+                .piece_generation
+                .as_ref()
+                .ok_or(GameSessionActionError::GenerationNotConfigured)?;
+
+            let replacement_id = match self.held_piece_id.as_deref() {
+                Some(id) => id,
+                None => generation
+                    .queue
+                    .front()
+                    .ok_or(GameSessionActionError::EmptyQueue)?,
+            };
+
+            let definition = generation
+                .catalog
+                .get(replacement_id)
+                .ok_or_else(|| GameSessionActionError::UnknownPieceId(replacement_id.to_owned()))?;
+
+            crate::spawn_piece(&self.board, definition, origin)
+        };
+
+        let replacement_piece = match spawn_result {
+            Ok(piece) => piece,
+
+            Err(error) => {
+                self.active_piece = None;
+                self.status = GameSessionStatus::GameOver;
+
+                self.events.push(GameplayEvent::SessionEnded {
+                    final_score: self.score.total_score(),
+                    reason: SessionEndReason::SpawnBlocked,
+                });
+
+                return Err(GameSessionActionError::Spawn(error));
+            }
+        };
+
+        if consume_queue {
+            let generation = self
+                .piece_generation
+                .as_mut()
+                .expect("piece generation was checked before spawning");
+
+            generation.queue.pop();
+
+            let missing_entries = generation.queue_size - generation.queue.len();
+
+            generation
+                .generator
+                .fill_queue(&mut generation.queue, missing_entries);
+        }
+
+        let spawned_event = GameplayEvent::PieceSpawned {
+            piece_id: replacement_piece.piece_id().to_owned(),
+            position: *replacement_piece.position(),
+            orientation: replacement_piece.orientation(),
+        };
+
+        self.held_piece_id = Some(outgoing_piece_id);
+        self.active_piece = Some(ActivePieceLockState::new(
+            replacement_piece,
+            self.config.lock_delay(),
+        ));
+        self.gravity_timer.reset();
+        self.hold_available = false;
         self.events.push(spawned_event);
 
         Ok(())

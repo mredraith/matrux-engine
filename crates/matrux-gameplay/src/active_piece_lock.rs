@@ -238,6 +238,28 @@ impl ActivePieceLockState {
         Ok(distance)
     }
 
+    /// Calculates the lowest valid position for the active piece
+    /// without changing the piece or its lock timer.
+    pub fn ghost_positions(
+        &self,
+        board: &RectangularBoard,
+    ) -> Result<Vec<Position>, ActivePieceLockError> {
+        let mut ghost_piece = self.piece.clone();
+
+        loop {
+            match ghost_piece.try_move_by(board, 0, 1) {
+                Ok(()) => {}
+
+                Err(PlacementError::OutOfBounds(_)) | Err(PlacementError::Occupied(_)) => break,
+
+                Err(error) => return Err(ActivePieceLockError::Placement(error)),
+            }
+        }
+
+        crate::board_positions(&ghost_piece.shape, ghost_piece.origin)
+            .map_err(ActivePieceLockError::Placement)
+    }
+
     /// Locks the piece into the board and clears all completed rows.
     ///
     /// The returned locked positions refer to the board before clearing.

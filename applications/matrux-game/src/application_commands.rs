@@ -2,10 +2,11 @@ use std::error::Error;
 use std::fmt;
 
 use matrux_gameplay::{
-    ActivePieceLockError, GameSessionActionError, GameSessionPauseError, GameSessionStatus,
-    PlacementError,
+    ActivePieceLockError, GameSession, GameSessionActionError, GameSessionPauseError,
+    GameSessionStatus, PlacementError,
 };
 use matrux_pieces::{RotationDirection, RotationSystem};
+use matrux_spatial::Position;
 
 use crate::{Application, GameCommand};
 
@@ -26,6 +27,61 @@ pub enum ApplicationCommandError {
     Action(GameSessionActionError),
     Pause(GameSessionPauseError),
     RotationSystemNotConfigured { piece_id: String },
+}
+
+/// An application command failure with the game state captured at failure time.
+#[derive(Debug)]
+pub struct ApplicationCommandFailure {
+    command: GameCommand,
+    status: GameSessionStatus,
+    piece_id: Option<String>,
+    position: Option<Position>,
+    source: ApplicationCommandError,
+}
+
+impl ApplicationCommandFailure {
+    pub(crate) fn capture(
+        command: GameCommand,
+        source: ApplicationCommandError,
+        session: &GameSession,
+    ) -> Self {
+        let active_piece = session.active_piece();
+
+        let failure = Self {
+            command,
+            status: session.status(),
+            piece_id: active_piece.map(|active| active.piece().piece_id().to_owned()),
+            position: active_piece.map(|active| *active.piece().position()),
+            source,
+        };
+
+        tracing::error!(
+            command = ?failure.command,
+            status = ?failure.status,
+            piece_id = ?failure.piece_id,
+            position = ?failure.position,
+            error = %failure.source,
+            "Player command failed"
+        );
+
+        failure
+    }
+}
+
+impl fmt::Display for ApplicationCommandFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "command {:?} failed in status {:?} (piece: {:?}, position: {:?}): {}",
+            self.command, self.status, self.piece_id, self.position, self.source
+        )
+    }
+}
+
+impl Error for ApplicationCommandFailure {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(&self.source)
+    }
 }
 
 impl fmt::Display for ApplicationCommandError {
@@ -67,6 +123,11 @@ impl Application {
         &mut self,
         command: GameCommand,
     ) -> Result<ApplicationCommandResult, ApplicationCommandError> {
+        tracing::debug!(
+            command = ?command,
+            status = ?self.session.status(),
+            "Processing player command"
+        );
         match command {
             GameCommand::MoveLeft => self.move_active_piece(-1, 0),
             GameCommand::MoveRight => self.move_active_piece(1, 0),
@@ -108,7 +169,14 @@ impl Application {
         match self.session.try_move_active_piece(dx, dy) {
             Ok(()) => Ok(ApplicationCommandResult::Applied),
 
-            Err(error) if is_blocked_movement(&error) => Ok(ApplicationCommandResult::Blocked),
+            Err(error) if is_blocked_movement(&error) => {
+                tracing::debug!(
+                    dx,
+                    dy,
+                    "Movement blocked by board boundary or occupied cell"
+                );
+                Ok(ApplicationCommandResult::Blocked)
+            }
 
             Err(error) => Err(ApplicationCommandError::Action(error)),
         }

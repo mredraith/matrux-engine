@@ -1,3 +1,7 @@
+mod diagnostics;
+
+pub use diagnostics::initialize_diagnostics;
+
 mod application_commands;
 mod application_loop;
 mod fixed_timestep;
@@ -5,7 +9,9 @@ mod game_command;
 
 pub use application_loop::{ApplicationLoop, ApplicationLoopError};
 
-pub use application_commands::{ApplicationCommandError, ApplicationCommandResult};
+pub use application_commands::{
+    ApplicationCommandError, ApplicationCommandFailure, ApplicationCommandResult,
+};
 pub use game_command::GameCommand;
 
 use std::collections::HashMap;
@@ -71,7 +77,7 @@ pub struct Application {
 /// Errors produced while advancing the application.
 #[derive(Debug)]
 pub enum ApplicationAdvanceError {
-    Command(ApplicationCommandError),
+    Command(ApplicationCommandFailure),
     Update(GameSessionUpdateError),
     Lock(GameSessionLockError),
     Spawn(GameSessionQueuedSpawnError),
@@ -196,8 +202,33 @@ impl Application {
                 if let Err(error) = self.handle_command(command)
                     && command_error.is_none()
                 {
-                    command_error = Some(error);
+                    command_error = Some(ApplicationCommandFailure::capture(
+                        command,
+                        error,
+                        &self.session,
+                    ));
                 }
+
+                if self.pending_hard_drop_distance.is_some() {
+                    break;
+                }
+            }
+
+            if let Some(hard_drop_distance) = self.pending_hard_drop_distance.take() {
+                self.fixed_timestep.consume_step();
+                simulation_steps += 1;
+
+                self.lock_and_spawn_next_piece(DropDistances::new(0, hard_drop_distance))?;
+
+                if self.session.status() == GameSessionStatus::GameOver {
+                    break;
+                }
+
+                if let Some(error) = command_error {
+                    return Err(ApplicationAdvanceError::Command(error));
+                }
+
+                continue;
             }
 
             let update = self
@@ -213,9 +244,7 @@ impl Application {
             // An expired piece must be locked before the next simulation step
             // can process another player command.
             if update.lock_delay() == LockDelayUpdate::Expired {
-                let hard_drop_distance = self.pending_hard_drop_distance.take().unwrap_or(0);
-
-                self.lock_and_spawn_next_piece(DropDistances::new(0, hard_drop_distance))?;
+                self.lock_and_spawn_next_piece(DropDistances::default())?;
 
                 if self.session.status() == GameSessionStatus::GameOver {
                     break;
@@ -727,12 +756,7 @@ mod tests {
 
         let result = application.advance(16);
 
-        assert!(!matches!(
-            result,
-            Err(ApplicationAdvanceError::Command(
-                ApplicationCommandError::RotationSystemNotConfigured { .. }
-            ))
-        ));
+        assert!(result.is_ok());
     }
 
     #[test]

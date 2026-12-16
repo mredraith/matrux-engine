@@ -488,13 +488,13 @@ mod tests {
     use matrux_spatial::BoardSize;
 
     #[test]
-    fn creates_ten_by_twenty_board() {
+    fn creates_ten_by_forty_board() {
         let application = Application::new(12345).unwrap();
 
         let size = application.session().board().size();
 
         assert_eq!(size.width(), 10);
-        assert_eq!(size.height(), 20);
+        assert_eq!(size.height(), 40);
     }
 
     #[test]
@@ -595,7 +595,7 @@ mod tests {
         let view = application.view();
 
         assert_eq!(view.board_size().width(), 10);
-        assert_eq!(view.board_size().height(), 20);
+        assert_eq!(view.board_size().height(), 40);
     }
 
     #[test]

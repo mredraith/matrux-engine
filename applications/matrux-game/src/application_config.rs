@@ -134,10 +134,10 @@ impl Default for ApplicationConfig {
         );
 
         Self {
-            board_size: BoardSize::new(10, 20).expect("default board dimensions must be valid"),
+            board_size: BoardSize::new(10, 40).expect("default board dimensions must be valid"),
             gameplay,
             queue_size: 5,
-            spawn_position: Position::new(3, 0),
+            spawn_position: Position::new(3, 19),
             input_repeat: InputRepeatConfig::default(),
         }
     }
@@ -153,13 +153,13 @@ mod tests {
         let gameplay = config.gameplay();
 
         assert_eq!(config.board_size().width(), 10);
-        assert_eq!(config.board_size().height(), 20);
+        assert_eq!(config.board_size().height(), 40);
         assert_eq!(gameplay.gravity().interval_ms(), 1000);
         assert_eq!(gameplay.lock_delay().delay_ms(), 500);
         assert_eq!(gameplay.lock_delay().max_resets(), 15);
         assert_eq!(gameplay.initial_level(), 1);
         assert_eq!(config.queue_size(), 5);
-        assert_eq!(config.spawn_position(), Position::new(3, 0));
+        assert_eq!(config.spawn_position(), Position::new(3, 19));
         assert_eq!(config.input_repeat().das_frames(), 10);
         assert_eq!(config.input_repeat().arr_frames(), 2);
     }

@@ -17,6 +17,8 @@ const BACKGROUND_COLOR: wgpu::Color = wgpu::Color {
 };
 
 const CELL_GAP: f32 = 1.5;
+const HIDDEN_BUFFER_ROWS: i32 = 20;
+const VISIBLE_BOARD_ROWS: f32 = 20.0;
 
 const SHADER: &str = r#"
 struct VertexInput {
@@ -352,24 +354,30 @@ impl WgpuRenderer {
         let viewport_height = self.config.height as f32;
 
         let columns = board_size.width() as f32;
-        let rows = board_size.height() as f32;
+        let rows = VISIBLE_BOARD_ROWS;
 
         // Reserve space for the hold panel and next-piece panel.
-        let cell_size = (viewport_width / (columns + 9.0)).min(viewport_height / (rows + 2.0));
+        let cell_size = (viewport_width / (columns + 9.0)).min(viewport_height / (rows + 6.0));
 
         let board_height = rows * cell_size;
 
         let layout_width = (columns + 9.0) * cell_size;
+        let layout_height = (rows + 6.0) * cell_size;
         let layout_left = (viewport_width - layout_width) / 2.0;
+        let layout_top = (viewport_height - layout_height) / 2.0;
 
         let origin_x = layout_left + 4.5 * cell_size;
-        let origin_y = (viewport_height - board_height) / 2.0;
+        let origin_y = layout_top + 4.0 * cell_size;
 
         let mut vertices = Vec::new();
 
-        // Draw every board cell.
+        // Draw only the visible portion of the board.
         for cell in board.cells() {
             let position = cell.position();
+
+            if position.y < HIDDEN_BUFFER_ROWS {
+                continue;
+            }
 
             let color = if cell.is_occupied() {
                 [0.35, 0.4, 0.5, 1.0]
@@ -380,7 +388,7 @@ impl WgpuRenderer {
             Self::append_cell(
                 &mut vertices,
                 origin_x + position.x as f32 * cell_size,
-                origin_y + position.y as f32 * cell_size,
+                origin_y + (position.y - HIDDEN_BUFFER_ROWS) as f32 * cell_size,
                 cell_size,
                 viewport_width,
                 viewport_height,
@@ -424,6 +432,10 @@ impl WgpuRenderer {
             ];
 
             for position in ghost.positions() {
+                if position.y < HIDDEN_BUFFER_ROWS {
+                    continue;
+                }
+
                 if board.cell_at(*position).is_none() {
                     continue;
                 }
@@ -431,7 +443,7 @@ impl WgpuRenderer {
                 Self::append_cell(
                     &mut vertices,
                     origin_x + position.x as f32 * cell_size,
-                    origin_y + position.y as f32 * cell_size,
+                    origin_y + (position.y - HIDDEN_BUFFER_ROWS) as f32 * cell_size,
                     cell_size,
                     viewport_width,
                     viewport_height,
@@ -463,7 +475,7 @@ impl WgpuRenderer {
                 Self::append_cell(
                     &mut vertices,
                     origin_x + x as f32 * cell_size,
-                    origin_y + y as f32 * cell_size,
+                    origin_y + (y - HIDDEN_BUFFER_ROWS) as f32 * cell_size,
                     cell_size,
                     viewport_width,
                     viewport_height,

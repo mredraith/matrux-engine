@@ -20,7 +20,7 @@ use matrux_spatial::Position;
 
 mod game_view;
 
-pub use game_view::{ActivePieceView, GameView, PiecePreviewView};
+pub use game_view::{ActivePieceView, BoardCellView, BoardView, GameView, PiecePreviewView};
 
 mod renderer;
 

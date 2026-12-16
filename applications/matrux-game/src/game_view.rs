@@ -1,6 +1,6 @@
 use matrux_gameplay::{GameSession, GameSessionStatus};
 use matrux_pieces::PieceOrientation;
-use matrux_spatial::{BoardSize, Position};
+use matrux_spatial::{BoardSize, Position, RectangularBoard};
 
 /// An immutable snapshot of the current game state.
 ///
@@ -8,8 +8,7 @@ use matrux_spatial::{BoardSize, Position};
 /// cannot modify the underlying gameplay session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameView {
-    board_size: BoardSize,
-    occupied_cells: Vec<Position>,
+    board: BoardView,
     active_piece: Option<ActivePieceView>,
     upcoming_pieces: Vec<PiecePreviewView>,
     score: u64,
@@ -20,23 +19,7 @@ pub struct GameView {
 impl GameView {
     /// Creates a presentation snapshot from a gameplay session.
     pub(crate) fn from_session(session: &GameSession) -> Self {
-        let board = session.board();
-        let size = board.size();
-
-        let mut occupied_cells = Vec::new();
-
-        for y in 0..size.height() {
-            for x in 0..size.width() {
-                let position = Position::new(x as i32, y as i32);
-
-                if board
-                    .is_occupied(position)
-                    .expect("positions within board dimensions must be valid")
-                {
-                    occupied_cells.push(position);
-                }
-            }
-        }
+        let board = BoardView::from_board(session.board());
 
         let active_piece = session.active_piece().map(|state| {
             let piece = state.piece();
@@ -76,8 +59,7 @@ impl GameView {
         };
 
         Self {
-            board_size: size,
-            occupied_cells,
+            board,
             active_piece,
             upcoming_pieces,
             score: session.score().total_score(),
@@ -86,12 +68,15 @@ impl GameView {
         }
     }
 
-    pub const fn board_size(&self) -> BoardSize {
-        self.board_size
+    pub fn board(&self) -> &BoardView {
+        &self.board
     }
 
-    pub fn occupied_cells(&self) -> &[Position] {
-        &self.occupied_cells
+    /// Returns the board dimensions.
+    ///
+    /// This convenience method is retained for compatibility.
+    pub const fn board_size(&self) -> BoardSize {
+        self.board.size()
     }
 
     pub fn active_piece(&self) -> Option<&ActivePieceView> {
@@ -112,6 +97,76 @@ impl GameView {
 
     pub const fn status(&self) -> GameSessionStatus {
         self.status
+    }
+}
+
+/// An immutable snapshot of the board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoardView {
+    size: BoardSize,
+    cells: Vec<BoardCellView>,
+}
+
+impl BoardView {
+    fn from_board(board: &RectangularBoard) -> Self {
+        let size = board.size();
+        let mut cells = Vec::with_capacity(board.cell_count());
+
+        for y in 0..size.height() {
+            for x in 0..size.width() {
+                let position = Position::new(x as i32, y as i32);
+
+                let occupied = board
+                    .is_occupied(position)
+                    .expect("positions within board dimensions must be valid");
+
+                cells.push(BoardCellView { position, occupied });
+            }
+        }
+
+        Self { size, cells }
+    }
+
+    pub const fn size(&self) -> BoardSize {
+        self.size
+    }
+
+    /// Returns every board cell in row-major order.
+    pub fn cells(&self) -> &[BoardCellView] {
+        &self.cells
+    }
+
+    /// Returns the cell at a position, or `None` if outside the board.
+    pub fn cell_at(&self, position: Position) -> Option<&BoardCellView> {
+        if position.x < 0 || position.y < 0 {
+            return None;
+        }
+
+        let x = position.x as usize;
+        let y = position.y as usize;
+
+        if x >= self.size.width() || y >= self.size.height() {
+            return None;
+        }
+
+        self.cells.get(y * self.size.width() + x)
+    }
+}
+
+/// Presentation data for one board cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BoardCellView {
+    position: Position,
+    occupied: bool,
+}
+
+impl BoardCellView {
+    pub const fn position(&self) -> Position {
+        self.position
+    }
+
+    pub const fn is_occupied(&self) -> bool {
+        self.occupied
     }
 }
 
@@ -166,5 +221,89 @@ impl PiecePreviewView {
 
     pub fn cells(&self) -> &[Position] {
         &self.cells
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use matrux_spatial::BoardSize;
+
+    fn test_board() -> RectangularBoard {
+        RectangularBoard::new(BoardSize::new(4, 3).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn board_view_preserves_dimensions() {
+        let board = test_board();
+        let view = BoardView::from_board(&board);
+
+        assert_eq!(view.size().width(), 4);
+        assert_eq!(view.size().height(), 3);
+    }
+
+    #[test]
+    fn board_view_contains_every_position_exactly_once() {
+        let board = test_board();
+        let view = BoardView::from_board(&board);
+
+        assert_eq!(view.cells().len(), 12);
+
+        for y in 0..3 {
+            for x in 0..4 {
+                let position = Position::new(x, y);
+
+                assert_eq!(
+                    view.cells()
+                        .iter()
+                        .filter(|cell| cell.position() == position)
+                        .count(),
+                    1
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn new_board_view_cells_are_empty() {
+        let board = test_board();
+        let view = BoardView::from_board(&board);
+
+        assert!(view.cells().iter().all(|cell| !cell.is_occupied()));
+    }
+
+    #[test]
+    fn board_view_represents_occupied_cells() {
+        let mut board = test_board();
+        let occupied_position = Position::new(2, 1);
+
+        board.occupy(occupied_position).unwrap();
+
+        let view = BoardView::from_board(&board);
+
+        assert!(view.cell_at(occupied_position).unwrap().is_occupied());
+        assert!(!view.cell_at(Position::new(1, 1)).unwrap().is_occupied());
+    }
+
+    #[test]
+    fn board_view_returns_none_for_out_of_bounds_positions() {
+        let board = test_board();
+        let view = BoardView::from_board(&board);
+
+        assert!(view.cell_at(Position::new(-1, 0)).is_none());
+        assert!(view.cell_at(Position::new(4, 0)).is_none());
+        assert!(view.cell_at(Position::new(0, 3)).is_none());
+    }
+
+    #[test]
+    fn creating_board_view_does_not_modify_board() {
+        let mut board = test_board();
+        board.occupy(Position::new(2, 1)).unwrap();
+
+        let original_board = board.clone();
+
+        let _view = BoardView::from_board(&board);
+
+        assert_eq!(board, original_board);
     }
 }

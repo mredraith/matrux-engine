@@ -127,9 +127,13 @@ mod tests {
 
         let active_piece = view.active_piece().unwrap();
         let expected_cells = active_piece.cells().len();
+        let expected_symbol = active_piece.piece_id().chars().next().unwrap_or('?');
 
         let rendered = render_board(&view);
-        let active_cells = rendered.chars().filter(|&cell| cell == '@').count();
+        let active_cells = rendered
+            .chars()
+            .filter(|&cell| cell == expected_symbol)
+            .count();
 
         assert_eq!(active_cells, expected_cells);
     }

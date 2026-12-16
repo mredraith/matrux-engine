@@ -41,6 +41,7 @@ fn map_key_code(key_code: KeyCode) -> Option<KeyboardKey> {
         KeyCode::Escape => Some(KeyboardKey::Escape),
         KeyCode::Enter => Some(KeyboardKey::Enter),
         KeyCode::Space => Some(KeyboardKey::Space),
+        KeyCode::KeyC => Some(KeyboardKey::KeyC),
         _ => None,
     }
 }
@@ -68,6 +69,7 @@ mod tests {
         assert_eq!(map_key_code(KeyCode::KeyX), Some(KeyboardKey::KeyX));
         assert_eq!(map_key_code(KeyCode::Escape), Some(KeyboardKey::Escape));
         assert_eq!(map_key_code(KeyCode::Enter), Some(KeyboardKey::Enter));
+        assert_eq!(map_key_code(KeyCode::KeyC), Some(KeyboardKey::KeyC));
     }
 
     #[test]

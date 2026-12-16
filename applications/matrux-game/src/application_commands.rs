@@ -158,6 +158,22 @@ impl Application {
 
                 Ok(ApplicationCommandResult::Applied)
             }
+            GameCommand::Hold => {
+                self.session
+                    .hold_active_piece(self.spawn_position)
+                    .map_err(ApplicationCommandError::Action)?;
+
+                tracing::info!(
+                    held_piece_id = ?self.session.held_piece_id(),
+                    active_piece_id = self
+                        .session
+                        .active_piece()
+                        .map(|active| active.piece().piece_id()),
+                    "Piece held"
+                );
+
+                Ok(ApplicationCommandResult::Applied)
+            }
         }
     }
 
@@ -384,6 +400,60 @@ mod tests {
             result,
             Err(ApplicationCommandError::Action(
                 GameSessionActionError::InvalidStatus(GameSessionStatus::Paused)
+            ))
+        ));
+    }
+    #[test]
+    fn hold_command_swaps_active_piece_and_stores_outgoing_piece() {
+        let mut application = Application::new(12345).unwrap();
+
+        let outgoing_id = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .piece_id()
+            .to_owned();
+
+        let incoming_id = application
+            .session()
+            .piece_queue()
+            .unwrap()
+            .front()
+            .unwrap()
+            .to_owned();
+
+        let result = application.handle_command(GameCommand::Hold).unwrap();
+
+        assert_eq!(result, ApplicationCommandResult::Applied);
+        assert_eq!(
+            application.session().held_piece_id(),
+            Some(outgoing_id.as_str())
+        );
+
+        assert_eq!(
+            application
+                .session()
+                .active_piece()
+                .unwrap()
+                .piece()
+                .piece_id(),
+            incoming_id
+        );
+    }
+
+    #[test]
+    fn hold_command_cannot_be_used_twice_before_locking() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.handle_command(GameCommand::Hold).unwrap();
+
+        let result = application.handle_command(GameCommand::Hold);
+
+        assert!(matches!(
+            result,
+            Err(ApplicationCommandError::Action(
+                GameSessionActionError::HoldUnavailable
             ))
         ));
     }

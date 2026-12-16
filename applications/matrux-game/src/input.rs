@@ -7,6 +7,7 @@ pub enum InputAction {
     MoveRight,
     SoftDrop,
     HardDrop,
+    Hold,
     RotateClockwise,
     RotateCounterClockwise,
     Pause,
@@ -24,6 +25,7 @@ impl InputAction {
             Self::Pause => GameCommand::Pause,
             Self::Resume => GameCommand::Resume,
             Self::HardDrop => GameCommand::HardDrop,
+            Self::Hold => GameCommand::Hold,
         }
     }
 

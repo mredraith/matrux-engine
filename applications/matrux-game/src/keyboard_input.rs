@@ -14,6 +14,7 @@ pub enum KeyboardKey {
     KeyX,
     Escape,
     Enter,
+    KeyC,
 }
 
 /// Translates keyboard events into logical application input.
@@ -38,6 +39,7 @@ impl Default for KeyboardInput {
         input.bind(KeyboardKey::Escape, InputAction::Pause);
         input.bind(KeyboardKey::Enter, InputAction::Resume);
         input.bind(KeyboardKey::Space, InputAction::HardDrop);
+        input.bind(KeyboardKey::KeyC, InputAction::Hold);
 
         input
     }
@@ -134,6 +136,7 @@ mod tests {
             keyboard.binding(KeyboardKey::KeyZ),
             Some(InputAction::RotateCounterClockwise)
         );
+        assert_eq!(keyboard.binding(KeyboardKey::KeyC), Some(InputAction::Hold));
     }
 
     #[test]

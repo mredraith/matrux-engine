@@ -21,9 +21,9 @@ use std::fmt;
 use fixed_timestep::{FixedTimestep, MAX_STEPS_PER_ADVANCE, STEP_MS};
 
 use matrux_gameplay::{
-    DropDistances, GameSession, GameSessionConfig, GameSessionLockError, GameSessionPauseError,
-    GameSessionQueuedSpawnError, GameSessionStatus, GameSessionUpdate, GameSessionUpdateError,
-    GameplayEvent, LineClear, LockDelayUpdate, SevenBag,
+    DropDistances, GameSession, GameSessionActionError, GameSessionConfig, GameSessionLockError,
+    GameSessionPauseError, GameSessionQueuedSpawnError, GameSessionStatus, GameSessionUpdate,
+    GameSessionUpdateError, GameplayEvent, LineClear, LockDelayUpdate, SevenBag,
 };
 use matrux_pieces::{
     PieceCatalog, PieceDefinition, PieceShape, RotationSystem, standard_srs_rotation_system,
@@ -209,14 +209,27 @@ impl Application {
             let mut command_error = None;
 
             for command in commands {
-                if let Err(error) = self.handle_command(command)
-                    && command_error.is_none()
-                {
-                    command_error = Some(ApplicationCommandFailure::capture(
-                        command,
-                        error,
-                        &self.session,
-                    ));
+                if let Err(error) = self.handle_command(command) {
+                    match error {
+                        ApplicationCommandError::Action(
+                            GameSessionActionError::HoldUnavailable,
+                        ) => {
+                            tracing::debug!(
+                                command = ?command,
+                                "Hold ignored: already used for this piece"
+                            );
+                        }
+
+                        error if command_error.is_none() => {
+                            command_error = Some(ApplicationCommandFailure::capture(
+                                command,
+                                error,
+                                &self.session,
+                            ));
+                        }
+
+                        _ => {}
+                    }
                 }
 
                 if self.pending_hard_drop_distance.is_some() {
@@ -883,5 +896,38 @@ mod tests {
         for position in ghost_piece.positions() {
             assert!(view.board().cell_at(*position).is_some());
         }
+    }
+
+    #[test]
+    fn repeated_hold_input_does_not_fail_application_update() {
+        let mut application = Application::new(12345).unwrap();
+
+        application.press_input(InputAction::Hold).unwrap();
+        application.advance(16).unwrap();
+
+        let active_piece_id = application
+            .session()
+            .active_piece()
+            .unwrap()
+            .piece()
+            .piece_id()
+            .to_owned();
+
+        application.release_input(InputAction::Hold);
+        application.press_input(InputAction::Hold).unwrap();
+
+        let update = application.advance(16);
+
+        assert!(update.is_ok());
+
+        assert_eq!(
+            application
+                .session()
+                .active_piece()
+                .unwrap()
+                .piece()
+                .piece_id(),
+            active_piece_id
+        );
     }
 }

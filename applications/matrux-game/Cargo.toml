@@ -9,6 +9,7 @@ getrandom = "0.3"
 matrux-gameplay = { path = "../../crates/matrux-gameplay" }
 matrux-pieces = { path = "../../crates/matrux-pieces" }
 matrux-spatial = { path = "../../crates/matrux-spatial" }
+bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
 wgpu = "31.0.1"
 winit = "0.30"

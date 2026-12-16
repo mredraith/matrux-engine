@@ -758,6 +758,7 @@ version = "0.1.0"
 name = "matrux-game"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "getrandom 0.3.4",
  "matrux-gameplay",
  "matrux-pieces",

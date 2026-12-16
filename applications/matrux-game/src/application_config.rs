@@ -160,8 +160,8 @@ mod tests {
         assert_eq!(gameplay.initial_level(), 1);
         assert_eq!(config.queue_size(), 5);
         assert_eq!(config.spawn_position(), Position::new(3, 0));
-        assert_eq!(config.input_repeat().das_ms(), 150);
-        assert_eq!(config.input_repeat().arr_ms(), 50);
+        assert_eq!(config.input_repeat().das_frames(), 10);
+        assert_eq!(config.input_repeat().arr_frames(), 2);
     }
 
     #[test]

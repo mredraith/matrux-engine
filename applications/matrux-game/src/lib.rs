@@ -203,7 +203,7 @@ impl Application {
         let mut last_session_update = None;
 
         while self.fixed_timestep.has_step() && simulation_steps < MAX_STEPS_PER_ADVANCE {
-            self.input_manager.advance(STEP_MS);
+            self.input_manager.advance_frame();
 
             let commands = self.input_manager.drain_commands();
             let mut command_error = None;

@@ -37,37 +37,40 @@ impl InputAction {
 /// Configuration for horizontal input repetition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InputRepeatConfig {
-    das_ms: u64,
-    arr_ms: u64,
+    das_frames: u32,
+    arr_frames: u32,
 }
 
 impl InputRepeatConfig {
-    pub fn new(das_ms: u64, arr_ms: u64) -> Result<Self, InputRepeatConfigError> {
-        if das_ms == 0 {
+    pub fn new(das_frames: u32, arr_frames: u32) -> Result<Self, InputRepeatConfigError> {
+        if das_frames == 0 {
             return Err(InputRepeatConfigError::ZeroDas);
         }
 
-        if arr_ms == 0 {
+        if arr_frames == 0 {
             return Err(InputRepeatConfigError::ZeroArr);
         }
 
-        Ok(Self { das_ms, arr_ms })
+        Ok(Self {
+            das_frames,
+            arr_frames,
+        })
     }
 
-    pub const fn das_ms(&self) -> u64 {
-        self.das_ms
+    pub const fn das_frames(&self) -> u32 {
+        self.das_frames
     }
 
-    pub const fn arr_ms(&self) -> u64 {
-        self.arr_ms
+    pub const fn arr_frames(&self) -> u32 {
+        self.arr_frames
     }
 }
 
 impl Default for InputRepeatConfig {
     fn default() -> Self {
         Self {
-            das_ms: 150,
-            arr_ms: 50,
+            das_frames: 10,
+            arr_frames: 2,
         }
     }
 }
@@ -83,7 +86,7 @@ pub enum InputRepeatConfigError {
 #[derive(Debug, Clone, Copy)]
 struct HeldInput {
     action: InputAction,
-    time_until_repeat_ms: Option<u64>,
+    frames_until_repeat: Option<u32>,
 }
 
 /// Tracks player input and generates device-independent game commands.
@@ -114,15 +117,15 @@ impl InputManager {
 
         let was_active_direction = self.active_horizontal_direction();
 
-        let time_until_repeat_ms = if action.repeatable() {
-            Some(self.repeat_config.das_ms)
+        let frames_until_repeat = if action.repeatable() {
+            Some(self.repeat_config.das_frames)
         } else {
             None
         };
 
         self.held_inputs.push(HeldInput {
             action,
-            time_until_repeat_ms,
+            frames_until_repeat,
         });
 
         if action.repeatable() {
@@ -154,17 +157,15 @@ impl InputManager {
                 .iter_mut()
                 .find(|input| input.action == restored_action)
             {
-                input.time_until_repeat_ms = Some(self.repeat_config.das_ms);
+                input.frames_until_repeat = Some(self.repeat_config.das_frames);
             }
 
             self.pending_commands.push(restored_action.command());
         }
     }
 
-    /// Advances the repeat timer for the active horizontal direction.
-    ///
-    /// Call this using elapsed simulation time rather than render-frame time.
-    pub fn advance(&mut self, elapsed_ms: u64) {
+    /// Advances horizontal input repetition by one simulation frame.
+    pub fn advance_frame(&mut self) {
         let Some(active_action) = self.active_horizontal_direction() else {
             return;
         };
@@ -177,22 +178,16 @@ impl InputManager {
             return;
         };
 
-        let Some(mut remaining_until_repeat) = input.time_until_repeat_ms else {
+        let Some(remaining) = input.frames_until_repeat.as_mut() else {
             return;
         };
 
-        let mut elapsed_remaining = elapsed_ms;
+        *remaining = remaining.saturating_sub(1);
 
-        while elapsed_remaining >= remaining_until_repeat {
-            elapsed_remaining -= remaining_until_repeat;
-
+        if *remaining == 0 {
             self.pending_commands.push(active_action.command());
-
-            remaining_until_repeat = self.repeat_config.arr_ms;
+            *remaining = self.repeat_config.arr_frames;
         }
-
-        remaining_until_repeat -= elapsed_remaining;
-        input.time_until_repeat_ms = Some(remaining_until_repeat);
     }
 
     /// Removes and returns all commands waiting to be processed.
@@ -228,7 +223,7 @@ mod tests {
     use super::*;
 
     fn create_input_manager() -> InputManager {
-        InputManager::new(InputRepeatConfig::new(100, 50).unwrap())
+        InputManager::new(InputRepeatConfig::new(10, 2).unwrap())
     }
 
     #[test]
@@ -270,7 +265,9 @@ mod tests {
         input.press(InputAction::MoveLeft);
         input.drain_commands();
 
-        input.advance(99);
+        for _ in 0..9 {
+            input.advance_frame();
+        }
 
         assert!(input.drain_commands().is_empty());
     }
@@ -282,7 +279,9 @@ mod tests {
         input.press(InputAction::MoveLeft);
         input.drain_commands();
 
-        input.advance(100);
+        for _ in 0..10 {
+            input.advance_frame();
+        }
 
         assert_eq!(input.drain_commands(), vec![GameCommand::MoveLeft]);
     }
@@ -294,10 +293,14 @@ mod tests {
         input.press(InputAction::MoveRight);
         input.drain_commands();
 
-        input.advance(100);
+        for _ in 0..10 {
+            input.advance_frame();
+        }
         input.drain_commands();
 
-        input.advance(100);
+        for _ in 0..4 {
+            input.advance_frame();
+        }
 
         assert_eq!(
             input.drain_commands(),
@@ -313,7 +316,9 @@ mod tests {
         input.drain_commands();
 
         input.release(InputAction::MoveLeft);
-        input.advance(500);
+        for _ in 0..50 {
+            input.advance_frame();
+        }
 
         assert!(input.drain_commands().is_empty());
     }
@@ -325,7 +330,9 @@ mod tests {
         input.press(InputAction::RotateClockwise);
         input.drain_commands();
 
-        input.advance(500);
+        for _ in 0..50 {
+            input.advance_frame();
+        }
 
         assert!(input.drain_commands().is_empty());
     }
@@ -390,9 +397,18 @@ mod tests {
         input.press(InputAction::MoveRight);
         input.drain_commands();
 
-        input.advance(500);
+        for _ in 0..50 {
+            input.advance_frame();
+        }
 
-        assert_eq!(input.drain_commands(), vec![GameCommand::MoveRight; 9]);
+        let commands = input.drain_commands();
+
+        assert_eq!(commands.len(), 21);
+        assert!(
+            commands
+                .iter()
+                .all(|command| *command == GameCommand::MoveRight)
+        );
     }
 
     #[test]
@@ -418,7 +434,9 @@ mod tests {
         input.drain_commands();
 
         input.clear();
-        input.advance(500);
+        for _ in 0..50 {
+            input.advance_frame();
+        }
 
         assert!(input.drain_commands().is_empty());
     }

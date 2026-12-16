@@ -42,6 +42,12 @@ fn map_key_code(key_code: KeyCode) -> Option<KeyboardKey> {
         KeyCode::Enter => Some(KeyboardKey::Enter),
         KeyCode::Space => Some(KeyboardKey::Space),
         KeyCode::KeyC => Some(KeyboardKey::KeyC),
+        KeyCode::KeyA => Some(KeyboardKey::KeyA),
+        KeyCode::KeyD => Some(KeyboardKey::KeyD),
+        KeyCode::KeyS => Some(KeyboardKey::KeyS),
+        KeyCode::KeyJ => Some(KeyboardKey::KeyJ),
+        KeyCode::KeyK => Some(KeyboardKey::KeyK),
+        KeyCode::KeyL => Some(KeyboardKey::KeyL),
         _ => None,
     }
 }
@@ -74,7 +80,7 @@ mod tests {
 
     #[test]
     fn ignores_unsupported_physical_keys() {
-        assert_eq!(map_key_code(KeyCode::KeyA), None);
+        assert_eq!(map_key_code(KeyCode::KeyB), None);
         assert_eq!(map_key_code(KeyCode::Space), Some(KeyboardKey::Space));
     }
 

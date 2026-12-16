@@ -15,6 +15,12 @@ pub enum KeyboardKey {
     Escape,
     Enter,
     KeyC,
+    KeyA,
+    KeyD,
+    KeyS,
+    KeyJ,
+    KeyK,
+    KeyL,
 }
 
 /// Translates keyboard events into logical application input.
@@ -33,9 +39,20 @@ impl Default for KeyboardInput {
         input.bind(KeyboardKey::ArrowLeft, InputAction::MoveLeft);
         input.bind(KeyboardKey::ArrowRight, InputAction::MoveRight);
         input.bind(KeyboardKey::ArrowDown, InputAction::SoftDrop);
+        input.bind(KeyboardKey::KeyA, InputAction::MoveLeft);
+        input.bind(KeyboardKey::KeyD, InputAction::MoveRight);
+        input.bind(KeyboardKey::KeyS, InputAction::SoftDrop);
+
+        input.bind(KeyboardKey::Escape, InputAction::Pause);
+        input.bind(KeyboardKey::Enter, InputAction::Resume);
+
         input.bind(KeyboardKey::ArrowUp, InputAction::RotateClockwise);
         input.bind(KeyboardKey::KeyX, InputAction::RotateClockwise);
         input.bind(KeyboardKey::KeyZ, InputAction::RotateCounterClockwise);
+        input.bind(KeyboardKey::KeyJ, InputAction::RotateCounterClockwise);
+        input.bind(KeyboardKey::KeyK, InputAction::RotateClockwise);
+        input.bind(KeyboardKey::KeyL, InputAction::Hold);
+
         input.bind(KeyboardKey::Escape, InputAction::Pause);
         input.bind(KeyboardKey::Enter, InputAction::Resume);
         input.bind(KeyboardKey::Space, InputAction::HardDrop);
@@ -137,6 +154,27 @@ mod tests {
             Some(InputAction::RotateCounterClockwise)
         );
         assert_eq!(keyboard.binding(KeyboardKey::KeyC), Some(InputAction::Hold));
+        assert_eq!(
+            keyboard.binding(KeyboardKey::KeyA),
+            Some(InputAction::MoveLeft)
+        );
+        assert_eq!(
+            keyboard.binding(KeyboardKey::KeyD),
+            Some(InputAction::MoveRight)
+        );
+        assert_eq!(
+            keyboard.binding(KeyboardKey::KeyS),
+            Some(InputAction::SoftDrop)
+        );
+        assert_eq!(
+            keyboard.binding(KeyboardKey::KeyJ),
+            Some(InputAction::RotateCounterClockwise)
+        );
+        assert_eq!(
+            keyboard.binding(KeyboardKey::KeyK),
+            Some(InputAction::RotateClockwise)
+        );
+        assert_eq!(keyboard.binding(KeyboardKey::KeyL), Some(InputAction::Hold));
     }
 
     #[test]

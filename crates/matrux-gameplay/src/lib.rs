@@ -199,6 +199,27 @@ pub fn place_piece(
     Ok(())
 }
 
+/// Places a piece on the board and associates its identifier with every cell.
+///
+/// The board is not modified if validation fails.
+pub fn place_piece_with_tag(
+    board: &mut RectangularBoard,
+    shape: &PieceShape,
+    origin: Position,
+    tag: &str,
+) -> Result<(), PlacementError> {
+    // Validate every cell before modifying the board.
+    can_place_piece(board, shape, origin)?;
+
+    let positions = board_positions(shape, origin)?;
+
+    for position in positions {
+        board.occupy_with_tag(position, tag.to_owned())?;
+    }
+
+    Ok(())
+}
+
 /// A piece that is currently being controlled and has not been
 /// permanently placed on the board.
 #[derive(Clone)]

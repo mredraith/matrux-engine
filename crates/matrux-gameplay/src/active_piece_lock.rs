@@ -198,7 +198,12 @@ impl ActivePieceLockState {
 
         let positions = crate::board_positions(&self.piece.shape, self.piece.origin)?;
 
-        crate::place_piece(board, &self.piece.shape, self.piece.origin)?;
+        crate::place_piece_with_tag(
+            board,
+            &self.piece.shape,
+            self.piece.origin,
+            self.piece.piece_id(),
+        )?;
 
         self.locked = true;
 
@@ -301,7 +306,12 @@ impl ActivePieceLockState {
 
         let locked_positions = crate::board_positions(&self.piece.shape, self.piece.origin)?;
 
-        crate::place_piece(&mut staged_board, &self.piece.shape, self.piece.origin)?;
+        crate::place_piece_with_tag(
+            &mut staged_board,
+            &self.piece.shape,
+            self.piece.origin,
+            self.piece.piece_id(),
+        )?;
 
         let cleared_rows = staged_board.clear_full_rows();
 

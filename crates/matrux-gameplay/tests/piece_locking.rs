@@ -50,6 +50,16 @@ fn locks_expired_piece_into_board() {
 
     assert!(board.is_occupied(Position::new(4, 19)).unwrap());
     assert!(board.is_occupied(Position::new(5, 19)).unwrap());
+
+    assert_eq!(
+        board.cell(Position::new(4, 19)).unwrap().tag(),
+        Some("test_piece")
+    );
+
+    assert_eq!(
+        board.cell(Position::new(5, 19)).unwrap().tag(),
+        Some("test_piece")
+    );
 }
 
 #[test]

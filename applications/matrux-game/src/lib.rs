@@ -66,6 +66,8 @@ mod window;
 
 pub use window::run_windowed;
 
+const GAME_OVER_RESTART_DELAY_MS: u64 = 1_500;
+
 /// Application-level owner of a running Matrux game session.
 pub struct Application {
     session: GameSession,
@@ -74,6 +76,9 @@ pub struct Application {
     rotation_systems: HashMap<String, RotationSystem>,
     spawn_position: Position,
     pending_hard_drop_distance: Option<u32>,
+    application_config: ApplicationConfig,
+    seed: u64,
+    game_over_elapsed_ms: Option<u64>,
 }
 
 /// Errors produced while advancing the application.
@@ -84,6 +89,7 @@ pub enum ApplicationAdvanceError {
     Lock(GameSessionLockError),
     Spawn(GameSessionQueuedSpawnError),
     UnsupportedLineClearCount(usize),
+    Restart(String),
 }
 impl fmt::Display for ApplicationAdvanceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -95,6 +101,7 @@ impl fmt::Display for ApplicationAdvanceError {
             Self::UnsupportedLineClearCount(count) => {
                 write!(f, "unsupported line clear count: {count}")
             }
+            Self::Restart(error) => write!(f, "failed to restart game: {error}"),
         }
     }
 }
@@ -107,6 +114,7 @@ impl Error for ApplicationAdvanceError {
             Self::Lock(error) => Some(error),
             Self::Spawn(error) => Some(error),
             Self::UnsupportedLineClearCount(_) => None,
+            Self::Restart(_) => None,
         }
     }
 }
@@ -173,6 +181,9 @@ impl Application {
             input_manager: InputManager::new(application_config.input_repeat()),
             spawn_position: application_config.spawn_position(),
             pending_hard_drop_distance: None,
+            application_config,
+            seed,
+            game_over_elapsed_ms: None,
         })
     }
 
@@ -187,16 +198,21 @@ impl Application {
         &mut self,
         elapsed_ms: u64,
     ) -> Result<ApplicationUpdate, ApplicationAdvanceError> {
-        if matches!(
-            self.session.status(),
-            GameSessionStatus::Paused | GameSessionStatus::GameOver
-        ) {
+        if self.session.status() == GameSessionStatus::Paused {
             return Ok(ApplicationUpdate {
                 simulation_steps: 0,
                 last_session_update: None,
             });
         }
 
+        if self.session.status() == GameSessionStatus::GameOver {
+            self.advance_game_over(elapsed_ms)?;
+
+            return Ok(ApplicationUpdate {
+                simulation_steps: 0,
+                last_session_update: None,
+            });
+        }
         self.fixed_timestep.accumulate(elapsed_ms);
 
         let mut simulation_steps = 0;
@@ -280,6 +296,12 @@ impl Application {
             if let Some(error) = command_error {
                 return Err(ApplicationAdvanceError::Command(error));
             }
+        }
+
+        if self.session.status() == GameSessionStatus::GameOver
+            && self.game_over_elapsed_ms.is_none()
+        {
+            self.game_over_elapsed_ms = Some(0);
         }
 
         Ok(ApplicationUpdate {
@@ -434,6 +456,39 @@ impl Application {
 
             Err(error) => Err(ApplicationAdvanceError::Spawn(error)),
         }
+    }
+
+    fn advance_game_over(&mut self, elapsed_ms: u64) -> Result<(), ApplicationAdvanceError> {
+        let elapsed = self
+            .game_over_elapsed_ms
+            .get_or_insert(0)
+            .saturating_add(elapsed_ms);
+
+        self.game_over_elapsed_ms = Some(elapsed);
+
+        if elapsed < GAME_OVER_RESTART_DELAY_MS {
+            return Ok(());
+        }
+
+        self.restart()
+    }
+
+    fn restart(&mut self) -> Result<(), ApplicationAdvanceError> {
+        let next_seed = self.seed.wrapping_add(1);
+
+        // Preserve application-level customizations.
+        let rotation_systems = std::mem::take(&mut self.rotation_systems);
+
+        let mut restarted = Self::with_config(next_seed, self.application_config)
+            .map_err(ApplicationAdvanceError::Restart)?;
+
+        restarted.rotation_systems = rotation_systems;
+
+        *self = restarted;
+
+        tracing::info!(seed = next_seed, "Game automatically restarted");
+
+        Ok(())
     }
 }
 
@@ -1041,5 +1096,36 @@ mod tests {
             application.session().gravity_timer().config().interval_ms(),
             1000
         );
+    }
+
+    #[test]
+    fn game_over_countdown_does_not_restart_early() {
+        let defaults = ApplicationConfig::default();
+
+        let config = ApplicationConfig::new(
+            BoardSize::new(4, 2).unwrap(),
+            defaults.gameplay(),
+            defaults.queue_size(),
+            Position::new(0, 0),
+            defaults.input_repeat(),
+        )
+        .unwrap();
+
+        let mut application = Application::with_config(12345, config).unwrap();
+
+        application.press_input(InputAction::HardDrop).unwrap();
+        application.advance(16).unwrap();
+
+        assert_eq!(application.session().status(), GameSessionStatus::GameOver);
+
+        application.advance(1_499).unwrap();
+
+        assert_eq!(application.session().status(), GameSessionStatus::GameOver);
+
+        application.advance(1).unwrap();
+
+        assert_eq!(application.session().status(), GameSessionStatus::Active);
+
+        assert!(application.session().board().is_empty());
     }
 }

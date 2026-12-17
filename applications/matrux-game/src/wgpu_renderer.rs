@@ -9,6 +9,8 @@ use winit::window::Window;
 
 use crate::{GameView, Renderer};
 
+use matrux_gameplay::GameSessionStatus;
+
 const BACKGROUND_COLOR: wgpu::Color = wgpu::Color {
     r: 0.04,
     g: 0.05,
@@ -19,6 +21,10 @@ const BACKGROUND_COLOR: wgpu::Color = wgpu::Color {
 const CELL_GAP: f32 = 1.5;
 const HIDDEN_BUFFER_ROWS: i32 = 20;
 const VISIBLE_BOARD_ROWS: f32 = 20.0;
+
+const GAME_OVER_ROTATION_RADIANS: f32 = 10.0_f32.to_radians();
+const GAME_OVER_SIDE_PANEL_OFFSET: f32 = 5.5;
+const NORMAL_SIDE_PANEL_OFFSET: f32 = 4.5;
 
 const SHADER: &str = r#"
 struct VertexInput {
@@ -171,12 +177,77 @@ impl WgpuRenderer {
         viewport_height: f32,
         color: [f32; 4],
     ) {
+        Self::append_cell_with_rotation(
+            vertices,
+            x,
+            y,
+            cell_size,
+            viewport_width,
+            viewport_height,
+            color,
+            None,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn append_board_cell(
+        vertices: &mut Vec<Vertex>,
+        x: f32,
+        y: f32,
+        cell_size: f32,
+        viewport_width: f32,
+        viewport_height: f32,
+        color: [f32; 4],
+        rotation_center: Option<[f32; 2]>,
+    ) {
+        Self::append_cell_with_rotation(
+            vertices,
+            x,
+            y,
+            cell_size,
+            viewport_width,
+            viewport_height,
+            color,
+            rotation_center,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn append_cell_with_rotation(
+        vertices: &mut Vec<Vertex>,
+        x: f32,
+        y: f32,
+        cell_size: f32,
+        viewport_width: f32,
+        viewport_height: f32,
+        color: [f32; 4],
+        rotation_center: Option<[f32; 2]>,
+    ) {
         let left = x + CELL_GAP;
         let top = y + CELL_GAP;
         let right = x + cell_size - CELL_GAP;
         let bottom = y + cell_size - CELL_GAP;
 
+        let rotate = |px: f32, py: f32| -> [f32; 2] {
+            let Some([center_x, center_y]) = rotation_center else {
+                return [px, py];
+            };
+
+            let dx = px - center_x;
+            let dy = py - center_y;
+
+            let sin = GAME_OVER_ROTATION_RADIANS.sin();
+            let cos = GAME_OVER_ROTATION_RADIANS.cos();
+
+            [
+                center_x + dx * cos - dy * sin,
+                center_y + dx * sin + dy * cos,
+            ]
+        };
+
         let to_ndc = |px: f32, py: f32| -> [f32; 2] {
+            let [px, py] = rotate(px, py);
+
             [
                 (px / viewport_width) * 2.0 - 1.0,
                 1.0 - (py / viewport_height) * 2.0,
@@ -200,16 +271,18 @@ impl WgpuRenderer {
         ]);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn append_hold_slot(
         vertices: &mut Vec<Vertex>,
         game_view: &GameView,
         board_origin_x: f32,
         board_origin_y: f32,
         cell_size: f32,
+        panel_offset: f32,
         viewport_width: f32,
         viewport_height: f32,
     ) {
-        let slot_left = board_origin_x - 4.0 * cell_size;
+        let slot_left = board_origin_x - panel_offset * cell_size;
         let slot_top = board_origin_y + cell_size;
         let slot_size = 3.5 * cell_size;
 
@@ -356,22 +429,37 @@ impl WgpuRenderer {
         let columns = board_size.width() as f32;
         let rows = VISIBLE_BOARD_ROWS;
 
-        // Reserve space for the hold panel and next-piece panel.
-        let cell_size = (viewport_width / (columns + 9.0)).min(viewport_height / (rows + 6.0));
+        let game_over = game_view.status() == GameSessionStatus::GameOver;
+
+        let side_panel_offset = if game_over {
+            GAME_OVER_SIDE_PANEL_OFFSET
+        } else {
+            NORMAL_SIDE_PANEL_OFFSET
+        };
+
+        let horizontal_space = columns + if game_over { 11.5 } else { 9.0 };
+
+        let cell_size = (viewport_width / horizontal_space).min(viewport_height / (rows + 6.0));
 
         let board_height = rows * cell_size;
 
-        let layout_width = (columns + 9.0) * cell_size;
+        let layout_width = horizontal_space * cell_size;
         let layout_height = (rows + 6.0) * cell_size;
+
         let layout_left = (viewport_width - layout_width) / 2.0;
         let layout_top = (viewport_height - layout_height) / 2.0;
 
-        let origin_x = layout_left + 4.5 * cell_size;
+        let origin_x = layout_left + side_panel_offset * cell_size;
         let origin_y = layout_top + 4.0 * cell_size;
+
+        let rotation_center = game_over.then_some([
+            origin_x + columns * cell_size / 2.0,
+            origin_y + board_height / 2.0,
+        ]);
 
         let mut vertices = Vec::new();
 
-        // Draw only the visible portion of the board.
+        // Draw the visible portion of the board.
         for cell in board.cells() {
             let position = cell.position();
 
@@ -385,7 +473,7 @@ impl WgpuRenderer {
                 [0.11, 0.13, 0.18, 1.0]
             };
 
-            Self::append_cell(
+            Self::append_board_cell(
                 &mut vertices,
                 origin_x + position.x as f32 * cell_size,
                 origin_y + (position.y - HIDDEN_BUFFER_ROWS) as f32 * cell_size,
@@ -393,26 +481,28 @@ impl WgpuRenderer {
                 viewport_width,
                 viewport_height,
                 color,
+                rotation_center,
             );
         }
 
-        // Draw the hold slot to the left of the board.
+        // Draw the hold slot without rotating it.
         Self::append_hold_slot(
             &mut vertices,
             game_view,
             origin_x,
             origin_y,
             cell_size,
+            side_panel_offset,
             viewport_width,
             viewport_height,
         );
 
-        // Draw next-piece previews to the right of the board.
+        // Draw next-piece previews without rotating them.
         self.append_next_piece_previews(
             &mut vertices,
             game_view,
             (
-                origin_x + (columns + 0.5) * cell_size,
+                origin_x + (columns + if game_over { 2.0 } else { 0.5 }) * cell_size,
                 origin_y,
                 4.0 * cell_size,
                 board_height,
@@ -440,7 +530,7 @@ impl WgpuRenderer {
                     continue;
                 }
 
-                Self::append_cell(
+                Self::append_board_cell(
                     &mut vertices,
                     origin_x + position.x as f32 * cell_size,
                     origin_y + (position.y - HIDDEN_BUFFER_ROWS) as f32 * cell_size,
@@ -448,6 +538,7 @@ impl WgpuRenderer {
                     viewport_width,
                     viewport_height,
                     ghost_color,
+                    rotation_center,
                 );
             }
         }
@@ -472,7 +563,7 @@ impl WgpuRenderer {
                     continue;
                 }
 
-                Self::append_cell(
+                Self::append_board_cell(
                     &mut vertices,
                     origin_x + x as f32 * cell_size,
                     origin_y + (y - HIDDEN_BUFFER_ROWS) as f32 * cell_size,
@@ -480,6 +571,7 @@ impl WgpuRenderer {
                     viewport_width,
                     viewport_height,
                     color,
+                    rotation_center,
                 );
             }
         }

@@ -164,11 +164,31 @@ impl BoardView {
                     position,
                     occupied: board_cell.is_occupied(),
                     piece_id: board_cell.tag().map(str::to_owned),
+                    outline_edges: [false; 4],
                 });
             }
         }
 
-        Self { size, cells }
+        let mut view = Self { size, cells };
+
+        for y in 0..size.height() {
+            for x in 0..size.width() {
+                let index = y * size.width() + x;
+
+                if !view.cells[index].occupied {
+                    continue;
+                }
+
+                let top = y == 0 || !view.cells[index - size.width()].occupied;
+                let right = x + 1 == size.width() || !view.cells[index + 1].occupied;
+                let bottom = y + 1 == size.height() || !view.cells[index + size.width()].occupied;
+                let left = x == 0 || !view.cells[index - 1].occupied;
+
+                view.cells[index].outline_edges = [top, right, bottom, left];
+            }
+        }
+
+        view
     }
 
     pub const fn size(&self) -> BoardSize {
@@ -204,6 +224,7 @@ pub struct BoardCellView {
     position: Position,
     occupied: bool,
     piece_id: Option<String>,
+    outline_edges: [bool; 4],
 }
 
 impl BoardCellView {
@@ -218,6 +239,10 @@ impl BoardCellView {
     /// Returns the identifier of the piece occupying this cell.
     pub fn piece_id(&self) -> Option<&str> {
         self.piece_id.as_deref()
+    }
+
+    pub const fn outline_edges(&self) -> [bool; 4] {
+        self.outline_edges
     }
 }
 

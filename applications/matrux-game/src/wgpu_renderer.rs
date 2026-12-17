@@ -22,6 +22,9 @@ const CELL_GAP: f32 = 1.5;
 const HIDDEN_BUFFER_ROWS: i32 = 20;
 const VISIBLE_BOARD_ROWS: f32 = 20.0;
 
+const OUTLINE_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const OUTLINE_THICKNESS: f32 = 2.0;
+
 const GAME_OVER_ROTATION_RADIANS: f32 = 10.0_f32.to_radians();
 const GAME_OVER_SIDE_PANEL_OFFSET: f32 = 5.5;
 const NORMAL_SIDE_PANEL_OFFSET: f32 = 4.5;
@@ -210,6 +213,84 @@ impl WgpuRenderer {
             color,
             rotation_center,
         );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn append_cell_outline(
+        vertices: &mut Vec<Vertex>,
+        x: f32,
+        y: f32,
+        cell_size: f32,
+        viewport_width: f32,
+        viewport_height: f32,
+        edges: [bool; 4],
+        rotation_center: Option<[f32; 2]>,
+    ) {
+        let thickness = OUTLINE_THICKNESS;
+        let inset = CELL_GAP * 0.5;
+
+        let left = x + inset;
+        let top = y + inset;
+        let right = x + cell_size - inset;
+        let bottom = y + cell_size - inset;
+
+        let mut append_rectangle = |left: f32, top: f32, right: f32, bottom: f32| {
+            let rotate = |px: f32, py: f32| -> [f32; 2] {
+                let Some([center_x, center_y]) = rotation_center else {
+                    return [px, py];
+                };
+
+                let dx = px - center_x;
+                let dy = py - center_y;
+                let sin = GAME_OVER_ROTATION_RADIANS.sin();
+                let cos = GAME_OVER_ROTATION_RADIANS.cos();
+
+                [
+                    center_x + dx * cos - dy * sin,
+                    center_y + dx * sin + dy * cos,
+                ]
+            };
+
+            let to_ndc = |px: f32, py: f32| -> [f32; 2] {
+                let [px, py] = rotate(px, py);
+                [
+                    (px / viewport_width) * 2.0 - 1.0,
+                    1.0 - (py / viewport_height) * 2.0,
+                ]
+            };
+
+            let tl = to_ndc(left, top);
+            let tr = to_ndc(right, top);
+            let bl = to_ndc(left, bottom);
+            let br = to_ndc(right, bottom);
+
+            let vertex = |position| Vertex {
+                position,
+                color: OUTLINE_COLOR,
+            };
+
+            vertices.extend_from_slice(&[
+                vertex(tl),
+                vertex(bl),
+                vertex(tr),
+                vertex(tr),
+                vertex(bl),
+                vertex(br),
+            ]);
+        };
+
+        if edges[0] {
+            append_rectangle(left, top, right, top + thickness);
+        }
+        if edges[1] {
+            append_rectangle(right - thickness, top, right, bottom);
+        }
+        if edges[2] {
+            append_rectangle(left, bottom - thickness, right, bottom);
+        }
+        if edges[3] {
+            append_rectangle(left, top, left + thickness, bottom);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -459,7 +540,7 @@ impl WgpuRenderer {
 
         let mut vertices = Vec::new();
 
-        // Draw the visible portion of the board.
+        // Draw the visible portion of the locked board.
         for cell in board.cells() {
             let position = cell.position();
 
@@ -483,6 +564,32 @@ impl WgpuRenderer {
                 viewport_width,
                 viewport_height,
                 color,
+                rotation_center,
+            );
+        }
+
+        // Draw white outlines around connected locked-cell regions.
+        for cell in board.cells() {
+            let position = cell.position();
+
+            if position.y < HIDDEN_BUFFER_ROWS || !cell.is_occupied() {
+                continue;
+            }
+
+            let edges = cell.outline_edges();
+
+            if !edges.iter().any(|edge| *edge) {
+                continue;
+            }
+
+            Self::append_cell_outline(
+                &mut vertices,
+                origin_x + position.x as f32 * cell_size,
+                origin_y + (position.y - HIDDEN_BUFFER_ROWS) as f32 * cell_size,
+                cell_size,
+                viewport_width,
+                viewport_height,
+                edges,
                 rotation_center,
             );
         }

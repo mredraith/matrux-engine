@@ -14,6 +14,7 @@ pub struct GameSessionConfig {
     lock_delay: LockDelayConfig,
     scoring: ScoringConfig,
     initial_level: u32,
+    entry_delay_ms: u64,
 }
 
 impl GameSessionConfig {
@@ -22,6 +23,7 @@ impl GameSessionConfig {
         lock_delay: LockDelayConfig,
         scoring: ScoringConfig,
         initial_level: u32,
+        entry_delay_ms: u64,
     ) -> Result<Self, GameSessionConfigError> {
         if initial_level == 0 {
             return Err(GameSessionConfigError::ZeroInitialLevel);
@@ -32,6 +34,7 @@ impl GameSessionConfig {
             lock_delay,
             scoring,
             initial_level,
+            entry_delay_ms,
         })
     }
 
@@ -43,16 +46,19 @@ impl GameSessionConfig {
         self.lock_delay
     }
 
-    pub const fn scoring(&self) -> &ScoringConfig {
-        &self.scoring
+    pub const fn scoring(&self) -> ScoringConfig {
+        self.scoring
     }
 
     pub const fn initial_level(&self) -> u32 {
         self.initial_level
     }
+
+    pub const fn entry_delay_ms(&self) -> u64 {
+        self.entry_delay_ms
+    }
 }
 
-/// Errors produced when creating a session configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameSessionConfigError {
     ZeroInitialLevel,

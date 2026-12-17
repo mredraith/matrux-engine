@@ -19,6 +19,7 @@ fn make_config_with_lock_delay(lock_delay_ms: u64) -> GameSessionConfig {
         LockDelayConfig::new(lock_delay_ms, 15).unwrap(),
         ScoringConfig::default(),
         1,
+        0,
     )
     .unwrap()
 }

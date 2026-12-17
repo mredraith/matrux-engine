@@ -139,6 +139,7 @@ impl Application {
             gameplay.lock_delay(),
             *gameplay.scoring(),
             gameplay.initial_level(),
+            gameplay.entry_delay_ms(),
         )
         .map_err(|error| error.to_string())?;
 

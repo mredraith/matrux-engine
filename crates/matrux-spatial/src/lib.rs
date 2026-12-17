@@ -69,14 +69,20 @@ impl BoardSize {
 }
 
 /// Represents the state of one board cell.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Cell {
     occupied: bool,
+    tag: Option<String>,
 }
 
 impl Cell {
     pub const fn is_occupied(&self) -> bool {
         self.occupied
+    }
+
+    /// Returns the optional opaque identifier associated with this cell.
+    pub fn tag(&self) -> Option<&str> {
+        self.tag.as_deref()
     }
 }
 
@@ -205,11 +211,12 @@ impl RectangularBoard {
 
             let source_start = source_y * width;
             let destination_start = destination_y * width;
-            let source_end = source_start + width;
 
             if source_y != destination_y {
-                self.cells
-                    .copy_within(source_start..source_end, destination_start);
+                for offset in 0..width {
+                    let cell = self.cells[source_start + offset].clone();
+                    self.cells[destination_start + offset] = cell;
+                }
             }
         }
 
@@ -230,17 +237,29 @@ impl RectangularBoard {
         Ok(self.cell(position)?.is_occupied())
     }
 
-    /// Marks a cell as occupied.
+    /// Marks a cell as occupied without associating an identifier.
     pub fn occupy(&mut self, position: Position) -> Result<(), BoardError> {
         let index = self.index_of(position)?;
         self.cells[index].occupied = true;
+        self.cells[index].tag = None;
         Ok(())
     }
 
-    /// Marks a cell as empty.
+    pub fn occupy_with_tag(
+        &mut self,
+        position: Position,
+        tag: impl Into<String>,
+    ) -> Result<(), BoardError> {
+        let index = self.index_of(position)?;
+        self.cells[index].occupied = true;
+        self.cells[index].tag = Some(tag.into());
+        Ok(())
+    }
+
+    /// Marks a cell as empty and removes its associated identifier.
     pub fn clear_cell(&mut self, position: Position) -> Result<(), BoardError> {
         let index = self.index_of(position)?;
-        self.cells[index].occupied = false;
+        self.cells[index] = Cell::default();
         Ok(())
     }
 
@@ -468,5 +487,48 @@ mod tests {
                 Err(BoardError::CellCountOverflow)
             );
         }
+    }
+
+    #[test]
+    fn tagged_occupancy_preserves_identifier() {
+        let mut board = test_board();
+        let position = Position::new(4, 7);
+
+        board.occupy_with_tag(position, "T").unwrap();
+
+        let cell = board.cell(position).unwrap();
+
+        assert!(cell.is_occupied());
+        assert_eq!(cell.tag(), Some("T"));
+    }
+
+    #[test]
+    fn clearing_cell_removes_identifier() {
+        let mut board = test_board();
+        let position = Position::new(4, 7);
+
+        board.occupy_with_tag(position, "T").unwrap();
+        board.clear_cell(position).unwrap();
+
+        let cell = board.cell(position).unwrap();
+
+        assert!(!cell.is_occupied());
+        assert_eq!(cell.tag(), None);
+    }
+
+    #[test]
+    fn row_clearing_preserves_identifiers_when_shifting_cells() {
+        let mut board = test_board();
+
+        board.occupy_with_tag(Position::new(3, 16), "T").unwrap();
+
+        for x in 0..10 {
+            board.occupy(Position::new(x, 19)).unwrap();
+        }
+
+        let cleared = board.clear_full_rows();
+
+        assert_eq!(cleared, vec![19]);
+        assert_eq!(board.cell(Position::new(3, 17)).unwrap().tag(), Some("T"));
     }
 }

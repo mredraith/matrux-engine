@@ -414,4 +414,56 @@ mod tests {
 
         assert_eq!(view.cell_at(Position::new(1, 1)).unwrap().piece_id(), None);
     }
+
+    #[test]
+    fn board_view_outlines_connected_regions_independently_of_piece_type() {
+        let mut board = test_board();
+
+        // A connected 2x2 region made from four different piece types.
+        board.occupy_with_tag(Position::new(0, 0), "T").unwrap();
+        board.occupy_with_tag(Position::new(1, 0), "I").unwrap();
+        board.occupy_with_tag(Position::new(0, 1), "O").unwrap();
+        board.occupy_with_tag(Position::new(1, 1), "J").unwrap();
+
+        // A separate occupied cell, with an empty column between the regions.
+        board.occupy_with_tag(Position::new(3, 1), "Z").unwrap();
+
+        let view = BoardView::from_board(&board);
+
+        // Top-left cell of the 2x2 region.
+        assert_eq!(
+            view.cell_at(Position::new(0, 0)).unwrap().outline_edges(),
+            [true, false, false, true]
+        );
+
+        // Top-right cell.
+        assert_eq!(
+            view.cell_at(Position::new(1, 0)).unwrap().outline_edges(),
+            [true, true, false, false]
+        );
+
+        // Bottom-left cell.
+        assert_eq!(
+            view.cell_at(Position::new(0, 1)).unwrap().outline_edges(),
+            [false, false, true, true]
+        );
+
+        // Bottom-right cell.
+        assert_eq!(
+            view.cell_at(Position::new(1, 1)).unwrap().outline_edges(),
+            [false, true, true, false]
+        );
+
+        // The isolated cell has all four edges outlined.
+        assert_eq!(
+            view.cell_at(Position::new(3, 1)).unwrap().outline_edges(),
+            [true, true, true, true]
+        );
+
+        // Empty cells must not have outline edges.
+        assert_eq!(
+            view.cell_at(Position::new(2, 1)).unwrap().outline_edges(),
+            [false; 4]
+        );
+    }
 }

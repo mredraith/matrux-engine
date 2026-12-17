@@ -12,6 +12,8 @@ pub struct ApplicationGameplayConfig {
     lock_delay: LockDelayConfig,
     scoring: ScoringConfig,
     initial_level: u32,
+    entry_delay_ms: u64,
+    line_clear_delay_ms: u64,
 }
 
 impl ApplicationGameplayConfig {
@@ -20,12 +22,16 @@ impl ApplicationGameplayConfig {
         lock_delay: LockDelayConfig,
         scoring: ScoringConfig,
         initial_level: u32,
+        entry_delay_ms: u64,
+        line_clear_delay_ms: u64,
     ) -> Self {
         Self {
             gravity,
             lock_delay,
             scoring,
             initial_level,
+            entry_delay_ms,
+            line_clear_delay_ms,
         }
     }
 
@@ -43,6 +49,14 @@ impl ApplicationGameplayConfig {
 
     pub const fn initial_level(&self) -> u32 {
         self.initial_level
+    }
+
+    pub const fn entry_delay_ms(&self) -> u64 {
+        self.entry_delay_ms
+    }
+
+    pub const fn line_clear_delay_ms(&self) -> u64 {
+        self.line_clear_delay_ms
     }
 }
 
@@ -131,6 +145,8 @@ impl Default for ApplicationConfig {
             LockDelayConfig::new(500, 15).expect("default lock delay must be valid"),
             ScoringConfig::default(),
             1,
+            0,
+            0,
         );
 
         Self {
@@ -173,6 +189,8 @@ mod tests {
             defaults.gameplay().lock_delay(),
             ScoringConfig::default(),
             0,
+            defaults.gameplay().entry_delay_ms(),
+            defaults.gameplay().line_clear_delay_ms(),
         );
 
         assert_eq!(

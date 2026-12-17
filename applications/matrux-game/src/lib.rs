@@ -901,10 +901,12 @@ mod tests {
     #[test]
     fn creates_application_with_custom_configuration() {
         let gameplay = ApplicationGameplayConfig::new(
-            GravityConfig::new(1000).unwrap(),
-            LockDelayConfig::new(500, 15).unwrap(),
+            GravityConfig::new(1000).expect("default gravity interval must be valid"),
+            LockDelayConfig::new(500, 15).expect("default lock delay must be valid"),
             ScoringConfig::default(),
             3,
+            0,
+            0,
         );
 
         let config = ApplicationConfig::new(

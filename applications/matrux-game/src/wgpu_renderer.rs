@@ -468,7 +468,9 @@ impl WgpuRenderer {
             }
 
             let color = if cell.is_occupied() {
-                [0.35, 0.4, 0.5, 1.0]
+                cell.piece_id()
+                    .map(Self::piece_color)
+                    .unwrap_or([0.35, 0.4, 0.5, 1.0])
             } else {
                 [0.11, 0.13, 0.18, 1.0]
             };

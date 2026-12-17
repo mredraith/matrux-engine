@@ -156,11 +156,15 @@ impl BoardView {
             for x in 0..size.width() {
                 let position = Position::new(x as i32, y as i32);
 
-                let occupied = board
-                    .is_occupied(position)
+                let board_cell = board
+                    .cell(position)
                     .expect("positions within board dimensions must be valid");
 
-                cells.push(BoardCellView { position, occupied });
+                cells.push(BoardCellView {
+                    position,
+                    occupied: board_cell.is_occupied(),
+                    piece_id: board_cell.tag().map(str::to_owned),
+                });
             }
         }
 
@@ -194,10 +198,12 @@ impl BoardView {
 }
 
 /// Presentation data for one board cell.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Presentation data for one board cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardCellView {
     position: Position,
     occupied: bool,
+    piece_id: Option<String>,
 }
 
 impl BoardCellView {
@@ -207,6 +213,11 @@ impl BoardCellView {
 
     pub const fn is_occupied(&self) -> bool {
         self.occupied
+    }
+
+    /// Returns the identifier of the piece occupying this cell.
+    pub fn piece_id(&self) -> Option<&str> {
+        self.piece_id.as_deref()
     }
 }
 
@@ -363,5 +374,19 @@ mod tests {
         let _view = BoardView::from_board(&board);
 
         assert_eq!(board, original_board);
+    }
+
+    #[test]
+    fn board_view_preserves_piece_identifiers() {
+        let mut board = test_board();
+        let position = Position::new(2, 1);
+
+        board.occupy_with_tag(position, "T").unwrap();
+
+        let view = BoardView::from_board(&board);
+
+        assert_eq!(view.cell_at(position).unwrap().piece_id(), Some("T"));
+
+        assert_eq!(view.cell_at(Position::new(1, 1)).unwrap().piece_id(), None);
     }
 }

@@ -79,6 +79,7 @@ pub struct Application {
     application_config: ApplicationConfig,
     seed: u64,
     game_over_elapsed_ms: Option<u64>,
+    entry_delay_remaining_ms: Option<u64>,
 }
 
 /// Errors produced while advancing the application.
@@ -185,6 +186,7 @@ impl Application {
             application_config,
             seed,
             game_over_elapsed_ms: None,
+            entry_delay_remaining_ms: None,
         })
     }
 
@@ -220,6 +222,22 @@ impl Application {
         let mut last_session_update = None;
 
         while self.fixed_timestep.has_step() && simulation_steps < MAX_STEPS_PER_ADVANCE {
+            if self.session.status() == GameSessionStatus::ReadyToSpawn
+                && let Some(remaining_ms) = self.entry_delay_remaining_ms
+            {
+                self.fixed_timestep.consume_step();
+                simulation_steps += 1;
+
+                let remaining_ms = remaining_ms.saturating_sub(STEP_MS);
+                self.entry_delay_remaining_ms = Some(remaining_ms);
+
+                if remaining_ms == 0 {
+                    self.entry_delay_remaining_ms = None;
+                    self.spawn_next_piece()?;
+                }
+
+                continue;
+            }
             self.input_manager.advance_frame();
 
             self.session
@@ -429,6 +447,18 @@ impl Application {
             "Piece locked"
         );
 
+        let entry_delay_ms = self.application_config.gameplay().entry_delay_ms();
+
+        if entry_delay_ms == 0 {
+            self.spawn_next_piece()?;
+        } else {
+            self.entry_delay_remaining_ms = Some(entry_delay_ms);
+        }
+
+        Ok(())
+    }
+
+    fn spawn_next_piece(&mut self) -> Result<(), ApplicationAdvanceError> {
         match self.session.spawn_next_piece(self.spawn_position) {
             Ok(()) => {
                 let active_piece = self.session.active_piece().expect("piece was just spawned");
@@ -452,6 +482,7 @@ impl Application {
                 );
                 self.clear_input();
                 self.fixed_timestep.clear();
+                self.entry_delay_remaining_ms = None;
                 Ok(())
             }
 
@@ -1130,5 +1161,127 @@ mod tests {
         assert_eq!(application.session().status(), GameSessionStatus::Active);
 
         assert!(application.session().board().is_empty());
+    }
+
+    #[test]
+    fn entry_delay_prevents_immediate_next_piece_spawn() {
+        let defaults = ApplicationConfig::default();
+
+        let gameplay = ApplicationGameplayConfig::new(
+            defaults.gameplay().gravity(),
+            defaults.gameplay().lock_delay(),
+            *defaults.gameplay().scoring(),
+            defaults.gameplay().initial_level(),
+            32,
+            0,
+        );
+
+        let config = ApplicationConfig::new(
+            defaults.board_size(),
+            gameplay,
+            defaults.queue_size(),
+            defaults.spawn_position(),
+            defaults.input_repeat(),
+        )
+        .unwrap();
+
+        let mut application = Application::with_config(12345, config).unwrap();
+
+        application.press_input(InputAction::HardDrop).unwrap();
+        application.advance(16).unwrap();
+
+        assert_eq!(
+            application.session().status(),
+            GameSessionStatus::ReadyToSpawn
+        );
+
+        assert!(application.session().active_piece().is_none());
+    }
+
+    #[test]
+    fn entry_delay_spawns_next_piece_after_expiration() {
+        let defaults = ApplicationConfig::default();
+
+        let gameplay = ApplicationGameplayConfig::new(
+            defaults.gameplay().gravity(),
+            defaults.gameplay().lock_delay(),
+            *defaults.gameplay().scoring(),
+            defaults.gameplay().initial_level(),
+            32,
+            0,
+        );
+
+        let config = ApplicationConfig::new(
+            defaults.board_size(),
+            gameplay,
+            defaults.queue_size(),
+            defaults.spawn_position(),
+            defaults.input_repeat(),
+        )
+        .unwrap();
+
+        let mut application = Application::with_config(12345, config).unwrap();
+
+        application.press_input(InputAction::HardDrop).unwrap();
+        application.advance(16).unwrap();
+
+        application.advance(16).unwrap();
+
+        assert_eq!(
+            application.session().status(),
+            GameSessionStatus::ReadyToSpawn
+        );
+
+        application.advance(16).unwrap();
+
+        assert_eq!(application.session().status(), GameSessionStatus::Active);
+
+        assert!(application.session().active_piece().is_some());
+    }
+
+    #[test]
+    fn pausing_preserves_entry_delay() {
+        let defaults = ApplicationConfig::default();
+
+        let gameplay = ApplicationGameplayConfig::new(
+            defaults.gameplay().gravity(),
+            defaults.gameplay().lock_delay(),
+            *defaults.gameplay().scoring(),
+            defaults.gameplay().initial_level(),
+            32,
+            0,
+        );
+
+        let config = ApplicationConfig::new(
+            defaults.board_size(),
+            gameplay,
+            defaults.queue_size(),
+            defaults.spawn_position(),
+            defaults.input_repeat(),
+        )
+        .unwrap();
+
+        let mut application = Application::with_config(12345, config).unwrap();
+
+        application.press_input(InputAction::HardDrop).unwrap();
+        application.advance(16).unwrap();
+
+        application.advance(16).unwrap();
+
+        application.pause().unwrap();
+        application.advance(100).unwrap();
+
+        assert_eq!(application.session().status(), GameSessionStatus::Paused);
+
+        application.resume().unwrap();
+
+        assert_eq!(
+            application.session().status(),
+            GameSessionStatus::ReadyToSpawn
+        );
+
+        application.advance(16).unwrap();
+
+        assert_eq!(application.session().status(), GameSessionStatus::Active);
     }
 }

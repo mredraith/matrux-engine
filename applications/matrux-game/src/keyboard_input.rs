@@ -234,7 +234,7 @@ mod tests {
                 .unwrap()
         );
 
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         let new_x = application
             .session()
@@ -274,7 +274,7 @@ mod tests {
             .press_key(&mut application, KeyboardKey::ArrowLeft)
             .unwrap();
 
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         let position_after_press = application
             .session()
@@ -315,7 +315,7 @@ mod tests {
 
         keyboard.release_key(&mut application, KeyboardKey::ArrowLeft);
 
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         let position = application
             .session()

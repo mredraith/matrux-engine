@@ -207,7 +207,6 @@ impl Application {
     /// Simulation updates use a fixed 60 Hz timestep. At most eight
     /// simulation steps are performed per call, with remaining time
     /// preserved for subsequent calls.
-
     pub fn advance_duration(
         &mut self,
         elapsed: Duration,
@@ -642,7 +641,7 @@ mod tests {
     fn advance_waits_for_a_complete_simulation_step() {
         let mut application = Application::new(12345).unwrap();
 
-        let first = application.advance(17).unwrap();
+        let first = application.advance(16).unwrap();
         assert_eq!(first.simulation_steps(), 0);
 
         let second = application.advance(1).unwrap();
@@ -907,7 +906,7 @@ mod tests {
             .press_input(InputAction::RotateClockwise)
             .unwrap();
 
-        let result = application.advance(16);
+        let result = application.advance(17);
 
         assert!(result.is_ok());
     }
@@ -931,7 +930,7 @@ mod tests {
         assert!(!application.press_input(InputAction::MoveLeft).unwrap());
 
         application.resume().unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         let position = application
             .session()
@@ -1080,7 +1079,7 @@ mod tests {
             .y;
 
         application.press_input(InputAction::SoftDrop).unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         let updated_y = application
             .session()
@@ -1103,11 +1102,11 @@ mod tests {
         let mut application = Application::new(12345).unwrap();
 
         application.press_input(InputAction::SoftDrop).unwrap();
-        application.advance(16).unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
+        application.advance(17).unwrap();
 
         assert!(application.session().soft_drop_active());
-        assert_eq!(application.session().gravity_timer().remaining_ms(), 18);
+        assert_eq!(application.session().gravity_timer().remaining_ms(), 17);
     }
 
     #[test]
@@ -1115,10 +1114,10 @@ mod tests {
         let mut application = Application::new(12345).unwrap();
 
         application.press_input(InputAction::SoftDrop).unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         application.release_input(InputAction::SoftDrop);
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         assert!(!application.session().soft_drop_active());
         assert_eq!(
@@ -1133,10 +1132,10 @@ mod tests {
         let mut application = Application::new(12345).unwrap();
 
         application.press_input(InputAction::SoftDrop).unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         application.clear_input();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         assert!(!application.session().soft_drop_active());
         assert_eq!(
@@ -1149,9 +1148,18 @@ mod tests {
     fn game_over_countdown_does_not_restart_early() {
         let defaults = ApplicationConfig::default();
 
+        let gameplay = ApplicationGameplayConfig::new(
+            defaults.gameplay().gravity(),
+            defaults.gameplay().lock_delay(),
+            *defaults.gameplay().scoring(),
+            defaults.gameplay().initial_level(),
+            0,
+            0,
+        );
+
         let config = ApplicationConfig::new(
             BoardSize::new(4, 2).unwrap(),
-            defaults.gameplay(),
+            gameplay,
             defaults.queue_size(),
             Position::new(0, 0),
             defaults.input_repeat(),
@@ -1161,7 +1169,7 @@ mod tests {
         let mut application = Application::with_config(12345, config).unwrap();
 
         application.press_input(InputAction::HardDrop).unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         assert_eq!(application.session().status(), GameSessionStatus::GameOver);
 
@@ -1201,7 +1209,7 @@ mod tests {
         let mut application = Application::with_config(12345, config).unwrap();
 
         application.press_input(InputAction::HardDrop).unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         assert_eq!(
             application.session().status(),
@@ -1236,16 +1244,16 @@ mod tests {
         let mut application = Application::with_config(12345, config).unwrap();
 
         application.press_input(InputAction::HardDrop).unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         assert_eq!(
             application.session().status(),
             GameSessionStatus::ReadyToSpawn
         );
 
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         assert_eq!(application.session().status(), GameSessionStatus::Active);
 
@@ -1277,9 +1285,9 @@ mod tests {
         let mut application = Application::with_config(12345, config).unwrap();
 
         application.press_input(InputAction::HardDrop).unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         application.pause().unwrap();
         application.advance(100).unwrap();
@@ -1293,7 +1301,7 @@ mod tests {
             GameSessionStatus::ReadyToSpawn
         );
 
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         assert_eq!(application.session().status(), GameSessionStatus::Active);
     }

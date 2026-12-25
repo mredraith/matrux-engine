@@ -101,7 +101,7 @@ mod tests {
             .press_key(&mut application, KeyboardKey::ArrowLeft)
             .unwrap();
 
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         let new_x = application
             .session()

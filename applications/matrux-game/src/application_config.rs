@@ -145,7 +145,7 @@ impl Default for ApplicationConfig {
             LockDelayConfig::new(500, 15).expect("default lock delay must be valid"),
             ScoringConfig::default(),
             1,
-            0,
+            100,
             0,
         );
 

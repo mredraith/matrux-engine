@@ -135,14 +135,11 @@ impl ApplicationHandler for WindowApplication {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
 
-        let elapsed = now
-            .saturating_duration_since(self.last_update)
-            .as_millis()
-            .min(u64::MAX as u128) as u64;
+        let elapsed = now.saturating_duration_since(self.last_update);
 
         self.last_update = now;
 
-        if let Err(error) = self.application.advance(elapsed) {
+        if let Err(error) = self.application.advance_duration(elapsed) {
             tracing::error!(error = %error, "Application update failed");
             event_loop.exit();
             return;

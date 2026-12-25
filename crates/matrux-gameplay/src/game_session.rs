@@ -746,6 +746,18 @@ impl GameSession {
     ///
     /// A piece that expires remains active until it is explicitly locked.
     pub fn update(&mut self, elapsed_ms: u64) -> Result<GameSessionUpdate, GameSessionUpdateError> {
+        self.update_units(u128::from(elapsed_ms).saturating_mul(60))
+    }
+
+    /// Advances gameplay timers by exactly one 60 Hz simulation step.
+    pub fn update_fixed_step(&mut self) -> Result<GameSessionUpdate, GameSessionUpdateError> {
+        self.update_units(1_000)
+    }
+
+    fn update_units(
+        &mut self,
+        elapsed_units: u128,
+    ) -> Result<GameSessionUpdate, GameSessionUpdateError> {
         if self.status != GameSessionStatus::Active {
             return Err(GameSessionUpdateError::InvalidStatus(self.status));
         }
@@ -757,51 +769,44 @@ impl GameSession {
             .as_mut()
             .ok_or(GameSessionUpdateError::NoActivePiece)?;
 
-        let mut remaining_ms = elapsed_ms;
+        let mut remaining_units = elapsed_units;
         let mut gravity_steps_attempted = 0_u128;
         let mut gravity_steps_moved = 0_u128;
         let mut lock_delay = LockDelayUpdate::Airborne;
 
-        // Process time up to each gravity event separately.
-        while remaining_ms > 0 {
-            let step_elapsed = remaining_ms.min(gravity_timer.remaining_ms());
+        while remaining_units > 0 {
+            let step_elapsed = remaining_units.min(gravity_timer.remaining_units());
 
-            lock_delay = active_piece.advance(board, step_elapsed).map_err(|error| {
-                GameSessionUpdateError::Piece(ActivePieceLockError::Placement(error))
-            })?;
+            lock_delay = active_piece
+                .advance_units(board, step_elapsed)
+                .map_err(|error| {
+                    GameSessionUpdateError::Piece(ActivePieceLockError::Placement(error))
+                })?;
 
             if lock_delay == LockDelayUpdate::Expired {
                 break;
             }
 
-            let steps_due = gravity_timer.advance(step_elapsed);
-            remaining_ms -= step_elapsed;
+            let steps_due = gravity_timer.advance_units(step_elapsed);
+            remaining_units -= step_elapsed;
 
             if steps_due > 0 {
                 gravity_steps_attempted += 1;
 
                 match active_piece.try_move_by(board, 0, 1) {
-                    Ok(()) => {
-                        gravity_steps_moved += 1;
-                    }
+                    Ok(()) => gravity_steps_moved += 1,
                     Err(ActivePieceLockError::Placement(
                         PlacementError::OutOfBounds(_)
                         | PlacementError::Occupied(_)
                         | PlacementError::CoordinateOverflow,
-                    )) => {
-                        // A blocked gravity step leaves the piece in place.
-                    }
-                    Err(error) => {
-                        return Err(GameSessionUpdateError::Piece(error));
-                    }
+                    )) => {}
+                    Err(error) => return Err(GameSessionUpdateError::Piece(error)),
                 }
             }
         }
 
-        // Refresh grounded status even when no time elapsed or the final
-        // gravity step occurred exactly at the end of this update.
         if lock_delay != LockDelayUpdate::Expired {
-            lock_delay = active_piece.advance(board, 0).map_err(|error| {
+            lock_delay = active_piece.advance_units(board, 0).map_err(|error| {
                 GameSessionUpdateError::Piece(ActivePieceLockError::Placement(error))
             })?;
         }

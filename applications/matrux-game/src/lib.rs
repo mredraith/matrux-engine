@@ -18,7 +18,8 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 
-use fixed_timestep::{FixedTimestep, MAX_STEPS_PER_ADVANCE, STEP_MS};
+use fixed_timestep::{FixedTimestep, GAMEPLAY_STEP_UNITS, MAX_STEPS_PER_ADVANCE};
+use std::time::Duration;
 
 use matrux_gameplay::{
     DropDistances, GameSession, GameSessionActionError, GameSessionConfig, GameSessionLockError,
@@ -66,7 +67,7 @@ mod window;
 
 pub use window::run_windowed;
 
-const GAME_OVER_RESTART_DELAY_MS: u64 = 1_500;
+const GAME_OVER_RESTART_DELAY: Duration = Duration::from_millis(1_500);
 
 /// Application-level owner of a running Matrux game session.
 pub struct Application {
@@ -78,8 +79,8 @@ pub struct Application {
     pending_hard_drop_distance: Option<u32>,
     application_config: ApplicationConfig,
     seed: u64,
-    game_over_elapsed_ms: Option<u64>,
-    entry_delay_remaining_ms: Option<u64>,
+    game_over_elapsed: Option<Duration>,
+    entry_delay_remaining_units: Option<u128>,
 }
 
 /// Errors produced while advancing the application.
@@ -185,21 +186,31 @@ impl Application {
             pending_hard_drop_distance: None,
             application_config,
             seed,
-            game_over_elapsed_ms: None,
-            entry_delay_remaining_ms: None,
+            game_over_elapsed: None,
+            entry_delay_remaining_units: None,
         })
     }
 
-    /// Advances the application using fixed simulation intervals.
+    /// Advances the application using elapsed milliseconds.
     ///
-    /// Input repetition advances once per simulation step. Pending input
-    /// commands are processed before the corresponding gameplay update.
-    ///
-    /// At most eight simulation steps are performed per call.
-    /// Remaining accumulated time is preserved for subsequent calls.
+    /// This compatibility method is convenient for callers that do not
+    /// require sub-millisecond timing precision.
     pub fn advance(
         &mut self,
         elapsed_ms: u64,
+    ) -> Result<ApplicationUpdate, ApplicationAdvanceError> {
+        self.advance_duration(Duration::from_millis(elapsed_ms))
+    }
+
+    /// Advances the application using exact elapsed time.
+    ///
+    /// Simulation updates use a fixed 60 Hz timestep. At most eight
+    /// simulation steps are performed per call, with remaining time
+    /// preserved for subsequent calls.
+
+    pub fn advance_duration(
+        &mut self,
+        elapsed: Duration,
     ) -> Result<ApplicationUpdate, ApplicationAdvanceError> {
         if self.session.status() == GameSessionStatus::Paused {
             return Ok(ApplicationUpdate {
@@ -209,35 +220,37 @@ impl Application {
         }
 
         if self.session.status() == GameSessionStatus::GameOver {
-            self.advance_game_over(elapsed_ms)?;
+            self.advance_game_over(elapsed)?;
 
             return Ok(ApplicationUpdate {
                 simulation_steps: 0,
                 last_session_update: None,
             });
         }
-        self.fixed_timestep.accumulate(elapsed_ms);
+
+        self.fixed_timestep.accumulate(elapsed);
 
         let mut simulation_steps = 0;
         let mut last_session_update = None;
 
         while self.fixed_timestep.has_step() && simulation_steps < MAX_STEPS_PER_ADVANCE {
             if self.session.status() == GameSessionStatus::ReadyToSpawn
-                && let Some(remaining_ms) = self.entry_delay_remaining_ms
+                && let Some(remaining_units) = self.entry_delay_remaining_units
             {
                 self.fixed_timestep.consume_step();
                 simulation_steps += 1;
 
-                let remaining_ms = remaining_ms.saturating_sub(STEP_MS);
-                self.entry_delay_remaining_ms = Some(remaining_ms);
+                let remaining_units = remaining_units.saturating_sub(GAMEPLAY_STEP_UNITS);
+                self.entry_delay_remaining_units = Some(remaining_units);
 
-                if remaining_ms == 0 {
-                    self.entry_delay_remaining_ms = None;
+                if remaining_units == 0 {
+                    self.entry_delay_remaining_units = None;
                     self.spawn_next_piece()?;
                 }
 
                 continue;
             }
+
             self.input_manager.advance_frame();
 
             self.session
@@ -294,7 +307,7 @@ impl Application {
 
             let update = self
                 .session
-                .update(STEP_MS)
+                .update_fixed_step()
                 .map_err(ApplicationAdvanceError::Update)?;
 
             self.fixed_timestep.consume_step();
@@ -302,8 +315,6 @@ impl Application {
             simulation_steps += 1;
             last_session_update = Some(update);
 
-            // An expired piece must be locked before the next simulation step
-            // can process another player command.
             if update.lock_delay() == LockDelayUpdate::Expired {
                 self.lock_and_spawn_next_piece(DropDistances::default())?;
 
@@ -317,10 +328,9 @@ impl Application {
             }
         }
 
-        if self.session.status() == GameSessionStatus::GameOver
-            && self.game_over_elapsed_ms.is_none()
+        if self.session.status() == GameSessionStatus::GameOver && self.game_over_elapsed.is_none()
         {
-            self.game_over_elapsed_ms = Some(0);
+            self.game_over_elapsed = Some(Duration::ZERO);
         }
 
         Ok(ApplicationUpdate {
@@ -366,7 +376,12 @@ impl Application {
                 .resume()
                 .map(|()| true)
                 .map_err(ApplicationCommandError::Pause),
-            _ if self.session.status() != GameSessionStatus::Active => Ok(false),
+            _ if self.session.status() != GameSessionStatus::Active
+                && !(self.session.status() == GameSessionStatus::ReadyToSpawn
+                    && self.entry_delay_remaining_units.is_some()) =>
+            {
+                Ok(false)
+            }
             _ => Ok(self.input_manager.press(action)),
         }
     }
@@ -452,7 +467,7 @@ impl Application {
         if entry_delay_ms == 0 {
             self.spawn_next_piece()?;
         } else {
-            self.entry_delay_remaining_ms = Some(entry_delay_ms);
+            self.entry_delay_remaining_units = Some(u128::from(entry_delay_ms).saturating_mul(60));
         }
 
         Ok(())
@@ -482,7 +497,7 @@ impl Application {
                 );
                 self.clear_input();
                 self.fixed_timestep.clear();
-                self.entry_delay_remaining_ms = None;
+                self.entry_delay_remaining_units = None;
                 Ok(())
             }
 
@@ -490,15 +505,15 @@ impl Application {
         }
     }
 
-    fn advance_game_over(&mut self, elapsed_ms: u64) -> Result<(), ApplicationAdvanceError> {
-        let elapsed = self
-            .game_over_elapsed_ms
-            .get_or_insert(0)
-            .saturating_add(elapsed_ms);
+    fn advance_game_over(&mut self, elapsed: Duration) -> Result<(), ApplicationAdvanceError> {
+        let total_elapsed = self
+            .game_over_elapsed
+            .get_or_insert(Duration::ZERO)
+            .saturating_add(elapsed);
 
-        self.game_over_elapsed_ms = Some(elapsed);
+        self.game_over_elapsed = Some(total_elapsed);
 
-        if elapsed < GAME_OVER_RESTART_DELAY_MS {
+        if total_elapsed < GAME_OVER_RESTART_DELAY {
             return Ok(());
         }
 
@@ -508,13 +523,11 @@ impl Application {
     fn restart(&mut self) -> Result<(), ApplicationAdvanceError> {
         let next_seed = self.seed.wrapping_add(1);
 
-        // Preserve application-level customizations.
-        let rotation_systems = std::mem::take(&mut self.rotation_systems);
-
+        // Construct the replacement before moving custom rotation systems.
         let mut restarted = Self::with_config(next_seed, self.application_config)
             .map_err(ApplicationAdvanceError::Restart)?;
 
-        restarted.rotation_systems = rotation_systems;
+        restarted.rotation_systems = std::mem::take(&mut self.rotation_systems);
 
         *self = restarted;
 
@@ -629,7 +642,7 @@ mod tests {
     fn advance_waits_for_a_complete_simulation_step() {
         let mut application = Application::new(12345).unwrap();
 
-        let first = application.advance(15).unwrap();
+        let first = application.advance(17).unwrap();
         assert_eq!(first.simulation_steps(), 0);
 
         let second = application.advance(1).unwrap();
@@ -658,7 +671,7 @@ mod tests {
 
         application.resume().unwrap();
 
-        let first = application.advance(15).unwrap();
+        let first = application.advance(16).unwrap();
         assert_eq!(first.simulation_steps(), 0);
 
         let second = application.advance(1).unwrap();
@@ -669,7 +682,7 @@ mod tests {
     fn advance_returns_the_last_session_update() {
         let mut application = Application::new(12345).unwrap();
 
-        let update = application.advance(32).unwrap();
+        let update = application.advance(34).unwrap();
 
         assert_eq!(update.simulation_steps(), 2);
         assert!(update.last_session_update().is_some());
@@ -759,7 +772,7 @@ mod tests {
             initial_x
         );
 
-        application.advance(15).unwrap();
+        application.advance(16).unwrap();
 
         assert_eq!(
             application
@@ -791,7 +804,7 @@ mod tests {
         let mut application = Application::new(12345).unwrap();
 
         application.press_input(InputAction::MoveLeft).unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         let position_after_press = application
             .session()
@@ -822,7 +835,7 @@ mod tests {
         application.press_input(InputAction::MoveLeft).unwrap();
         application.clear_input();
 
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         assert_eq!(
             application
@@ -840,7 +853,7 @@ mod tests {
     fn pause_clears_held_inputs_and_accumulated_time() {
         let mut application = Application::new(12345).unwrap();
 
-        application.advance(15).unwrap();
+        application.advance(16).unwrap();
         application.press_input(InputAction::MoveLeft).unwrap();
 
         application.pause().unwrap();
@@ -852,7 +865,7 @@ mod tests {
         let update = application.advance(1).unwrap();
         assert_eq!(update.simulation_steps(), 0);
 
-        let update = application.advance(15).unwrap();
+        let update = application.advance(16).unwrap();
         assert_eq!(update.simulation_steps(), 1);
 
         assert_eq!(
@@ -995,7 +1008,7 @@ mod tests {
         let mut application = Application::new(12345).unwrap();
 
         application.press_input(InputAction::Hold).unwrap();
-        application.advance(16).unwrap();
+        application.advance(17).unwrap();
 
         let active_piece_id = application
             .session()
@@ -1008,7 +1021,7 @@ mod tests {
         application.release_input(InputAction::Hold);
         application.press_input(InputAction::Hold).unwrap();
 
-        let update = application.advance(16);
+        let update = application.advance(17);
 
         assert!(update.is_ok());
 

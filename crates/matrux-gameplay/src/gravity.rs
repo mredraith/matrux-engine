@@ -1,6 +1,12 @@
 use crate::{ActivePiece, PlacementError};
 use matrux_spatial::RectangularBoard;
 
+/// One millisecond represented in the timer's scaled units.
+const UNITS_PER_MILLISECOND: u128 = 60;
+
+/// Elapsed time represented by one 60 Hz simulation step.
+const FIXED_STEP_UNITS: u128 = 1_000;
+
 /// Configuration for automatic downward movement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GravityConfig {
@@ -34,9 +40,7 @@ pub enum GravityConfigError {
 impl std::fmt::Display for GravityConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::ZeroInterval => {
-                write!(f, "Gravity interval must be greater than zero")
-            }
+            Self::ZeroInterval => write!(f, "Gravity interval must be greater than zero"),
         }
     }
 }
@@ -44,13 +48,10 @@ impl std::fmt::Display for GravityConfigError {
 impl std::error::Error for GravityConfigError {}
 
 /// Tracks elapsed time between automatic gravity steps.
-///
-/// This type does not move pieces itself. It determines how many
-/// downward movement attempts should occur during a time update.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GravityTimer {
     config: GravityConfig,
-    accumulated_ms: u128,
+    accumulated_units: u128,
 }
 
 impl GravityTimer {
@@ -58,33 +59,44 @@ impl GravityTimer {
     pub fn new(config: GravityConfig) -> Self {
         Self {
             config,
-            accumulated_ms: 0,
+            accumulated_units: 0,
         }
     }
 
-    /// Advances the timer and returns the number of gravity steps due.
+    /// Advances the timer by elapsed milliseconds.
     ///
     /// Any time remaining after complete intervals is preserved.
     pub fn advance(&mut self, elapsed_ms: u64) -> u128 {
-        self.accumulated_ms = self.accumulated_ms.saturating_add(u128::from(elapsed_ms));
+        self.advance_units(u128::from(elapsed_ms).saturating_mul(UNITS_PER_MILLISECOND))
+    }
 
-        let interval = u128::from(self.config.interval_ms);
-        let steps = self.accumulated_ms / interval;
+    /// Advances the timer by exactly one 60 Hz simulation step.
+    pub fn advance_fixed_step(&mut self) -> u128 {
+        self.advance_units(FIXED_STEP_UNITS)
+    }
 
-        self.accumulated_ms %= interval;
+    pub(crate) fn advance_units(&mut self, elapsed_units: u128) -> u128 {
+        self.accumulated_units = self.accumulated_units.saturating_add(elapsed_units);
+
+        let interval = u128::from(self.config.interval_ms).saturating_mul(UNITS_PER_MILLISECOND);
+        let steps = self.accumulated_units / interval;
+
+        self.accumulated_units %= interval;
 
         steps
     }
 
-    /// Returns the time remaining until the next gravity step.
+    /// Returns the time remaining until the next gravity step, rounded up.
     pub fn remaining_ms(&self) -> u64 {
-        let interval = u128::from(self.config.interval_ms);
-        (interval - self.accumulated_ms) as u64
+        let interval = u128::from(self.config.interval_ms).saturating_mul(UNITS_PER_MILLISECOND);
+        let remaining = interval.saturating_sub(self.accumulated_units);
+
+        remaining.div_ceil(UNITS_PER_MILLISECOND) as u64
     }
 
     /// Discards accumulated time and starts a new interval.
     pub fn reset(&mut self) {
-        self.accumulated_ms = 0;
+        self.accumulated_units = 0;
     }
 
     /// Changes the gravity interval and discards accumulated time.
@@ -98,6 +110,12 @@ impl GravityTimer {
     pub fn config(&self) -> GravityConfig {
         self.config
     }
+
+    pub(crate) fn remaining_units(&self) -> u128 {
+        let interval = u128::from(self.config.interval_ms).saturating_mul(UNITS_PER_MILLISECOND);
+
+        interval.saturating_sub(self.accumulated_units)
+    }
 }
 
 /// Result of applying gravity to an active piece.
@@ -109,26 +127,20 @@ pub struct GravityUpdateResult {
 }
 
 impl GravityUpdateResult {
-    /// Number of downward movement attempts, including a blocked attempt.
     pub fn steps_attempted(&self) -> u128 {
         self.steps_attempted
     }
 
-    /// Number of successful downward movements.
     pub fn steps_moved(&self) -> u128 {
         self.steps_moved
     }
 
-    /// Whether the piece was unable to complete a downward movement.
     pub fn blocked(&self) -> bool {
         self.blocked
     }
 }
 
 /// Advances gravity and applies the resulting downward movement attempts.
-///
-/// The board is not modified. A blocked piece remains active and is not
-/// automatically locked. Downward movement uses positive Y coordinates.
 pub fn apply_gravity(
     board: &RectangularBoard,
     piece: &mut ActivePiece,
@@ -147,9 +159,7 @@ pub fn apply_gravity(
         result.steps_attempted += 1;
 
         match piece.try_move_by(board, 0, 1) {
-            Ok(()) => {
-                result.steps_moved += 1;
-            }
+            Ok(()) => result.steps_moved += 1,
             Err(PlacementError::OutOfBounds(_))
             | Err(PlacementError::Occupied(_))
             | Err(PlacementError::CoordinateOverflow) => {
@@ -178,9 +188,7 @@ mod tests {
 
     #[test]
     fn creates_timer_with_full_interval_remaining() {
-        let timer = make_timer(1000);
-
-        assert_eq!(timer.remaining_ms(), 1000);
+        assert_eq!(make_timer(1000).remaining_ms(), 1000);
     }
 
     #[test]
@@ -217,6 +225,19 @@ mod tests {
     }
 
     #[test]
+    fn fixed_steps_accumulate_without_fractional_millisecond_rounding() {
+        let mut timer = make_timer(1000);
+
+        for _ in 0..59 {
+            assert_eq!(timer.advance_fixed_step(), 0);
+        }
+
+        assert_eq!(timer.remaining_ms(), 17);
+        assert_eq!(timer.advance_fixed_step(), 1);
+        assert_eq!(timer.remaining_ms(), 1000);
+    }
+
+    #[test]
     fn reset_discards_accumulated_time() {
         let mut timer = make_timer(1000);
 
@@ -249,7 +270,6 @@ mod tests {
         let mut timer = make_timer(1000);
 
         assert_eq!(timer.set_interval(0), Err(GravityConfigError::ZeroInterval));
-
         assert_eq!(timer.remaining_ms(), 1000);
     }
 }

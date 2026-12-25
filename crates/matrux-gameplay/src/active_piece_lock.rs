@@ -86,13 +86,29 @@ impl ActivePieceLockState {
         self.piece
     }
 
-    /// Advances the lock timer if the piece is grounded.
+    /// Advances the lock timer by elapsed milliseconds.
     ///
     /// If the piece is airborne, its elapsed lock time is cleared.
     pub fn advance(
         &mut self,
         board: &RectangularBoard,
         elapsed_ms: u64,
+    ) -> Result<LockDelayUpdate, PlacementError> {
+        self.advance_with(board, |timer| timer.advance(elapsed_ms))
+    }
+
+    /// Advances the lock timer by exactly one 60 Hz simulation step.
+    pub fn advance_fixed_step(
+        &mut self,
+        board: &RectangularBoard,
+    ) -> Result<LockDelayUpdate, PlacementError> {
+        self.advance_with(board, |timer| timer.advance_fixed_step())
+    }
+
+    fn advance_with(
+        &mut self,
+        board: &RectangularBoard,
+        advance_timer: impl FnOnce(&mut LockDelayTimer) -> bool,
     ) -> Result<LockDelayUpdate, PlacementError> {
         if self.locked {
             return Ok(LockDelayUpdate::Locked);
@@ -107,7 +123,7 @@ impl ActivePieceLockState {
             return Ok(LockDelayUpdate::Airborne);
         }
 
-        if self.timer.advance(elapsed_ms) {
+        if advance_timer(&mut self.timer) {
             Ok(LockDelayUpdate::Expired)
         } else {
             Ok(LockDelayUpdate::Waiting {
@@ -365,5 +381,13 @@ impl ActivePieceLockState {
         }
 
         Ok(())
+    }
+
+    pub(crate) fn advance_units(
+        &mut self,
+        board: &RectangularBoard,
+        elapsed_units: u128,
+    ) -> Result<LockDelayUpdate, PlacementError> {
+        self.advance_with(board, |timer| timer.advance_units(elapsed_units))
     }
 }

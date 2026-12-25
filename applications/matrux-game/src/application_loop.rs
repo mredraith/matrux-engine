@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::fmt;
+use std::time::Duration;
 
 use crate::{Application, ApplicationAdvanceError, ApplicationUpdate, Renderer};
 
@@ -15,10 +16,10 @@ impl ApplicationLoop {
         &mut self,
         application: &mut Application,
         renderer: &mut R,
-        elapsed_ms: u64,
+        elapsed: Duration,
     ) -> Result<ApplicationUpdate, ApplicationLoopError<R::Error>> {
         let update = application
-            .advance(elapsed_ms)
+            .advance_duration(elapsed)
             .map_err(ApplicationLoopError::Update)?;
 
         let view = application.view();
@@ -107,7 +108,7 @@ mod tests {
         application.press_input(InputAction::MoveLeft).unwrap();
 
         application_loop
-            .tick(&mut application, &mut renderer, 16)
+            .tick(&mut application, &mut renderer, Duration::from_millis(17))
             .unwrap();
 
         let rendered_x = renderer.rendered_views[0]
@@ -126,7 +127,7 @@ mod tests {
         let mut application_loop = ApplicationLoop;
 
         let update = application_loop
-            .tick(&mut application, &mut renderer, 1)
+            .tick(&mut application, &mut renderer, Duration::from_millis(1))
             .unwrap();
 
         assert_eq!(update.simulation_steps(), 0);
@@ -140,7 +141,7 @@ mod tests {
         let mut application_loop = ApplicationLoop;
 
         let update = application_loop
-            .tick(&mut application, &mut renderer, 32)
+            .tick(&mut application, &mut renderer, Duration::from_millis(34))
             .unwrap();
 
         assert_eq!(update.simulation_steps(), 2);
@@ -167,7 +168,8 @@ mod tests {
             .press_input(InputAction::RotateClockwise)
             .unwrap();
 
-        let result = application_loop.tick(&mut application, &mut renderer, 16);
+        let result =
+            application_loop.tick(&mut application, &mut renderer, Duration::from_millis(17));
 
         assert!(matches!(result, Err(ApplicationLoopError::Update(_))));
         assert!(renderer.rendered_views.is_empty());
@@ -182,7 +184,8 @@ mod tests {
         };
         let mut application_loop = ApplicationLoop;
 
-        let result = application_loop.tick(&mut application, &mut renderer, 16);
+        let result =
+            application_loop.tick(&mut application, &mut renderer, Duration::from_millis(17));
 
         assert!(matches!(result, Err(ApplicationLoopError::Render(_))));
     }

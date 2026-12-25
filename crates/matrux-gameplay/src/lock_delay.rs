@@ -1,3 +1,6 @@
+const UNITS_PER_MILLISECOND: u128 = 60;
+const FIXED_STEP_UNITS: u128 = 1_000;
+
 /// Configuration for how long a grounded piece can remain active
 /// before being locked into the board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +50,7 @@ impl std::error::Error for LockDelayConfigError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockDelayTimer {
     config: LockDelayConfig,
-    accumulated_ms: u128,
+    accumulated_units: u128,
     resets_used: u32,
 }
 
@@ -55,21 +58,30 @@ impl LockDelayTimer {
     pub fn new(config: LockDelayConfig) -> Self {
         Self {
             config,
-            accumulated_ms: 0,
+            accumulated_units: 0,
             resets_used: 0,
         }
     }
 
-    /// Advances the timer and returns whether the delay has expired.
+    /// Advances the timer by elapsed milliseconds.
     pub fn advance(&mut self, elapsed_ms: u64) -> bool {
-        self.accumulated_ms = self.accumulated_ms.saturating_add(u128::from(elapsed_ms));
+        self.advance_units(u128::from(elapsed_ms).saturating_mul(UNITS_PER_MILLISECOND))
+    }
 
+    /// Advances the timer by exactly one 60 Hz simulation step.
+    pub fn advance_fixed_step(&mut self) -> bool {
+        self.advance_units(FIXED_STEP_UNITS)
+    }
+
+    pub(crate) fn advance_units(&mut self, elapsed_units: u128) -> bool {
+        self.accumulated_units = self.accumulated_units.saturating_add(elapsed_units);
         self.is_expired()
     }
 
     /// Returns whether the configured lock delay has elapsed.
     pub fn is_expired(&self) -> bool {
-        self.accumulated_ms >= u128::from(self.config.delay_ms)
+        self.accumulated_units
+            >= u128::from(self.config.delay_ms).saturating_mul(UNITS_PER_MILLISECOND)
     }
 
     /// Attempts to reset the timer.
@@ -80,37 +92,38 @@ impl LockDelayTimer {
             return false;
         }
 
-        self.accumulated_ms = 0;
+        self.accumulated_units = 0;
         self.resets_used += 1;
 
         true
     }
 
     /// Clears elapsed time without consuming a reset.
-    ///
-    /// This is useful when a piece becomes airborne.
     pub fn clear(&mut self) {
-        self.accumulated_ms = 0;
+        self.accumulated_units = 0;
     }
 
     /// Marks the lock delay as expired immediately.
     pub(crate) fn expire(&mut self) {
-        self.accumulated_ms = u128::from(self.config.delay_ms);
+        self.accumulated_units =
+            u128::from(self.config.delay_ms).saturating_mul(UNITS_PER_MILLISECOND);
     }
 
+    /// Returns accumulated elapsed time in milliseconds, rounded down.
     pub fn accumulated_ms(&self) -> u128 {
-        self.accumulated_ms
+        self.accumulated_units / UNITS_PER_MILLISECOND
     }
 
     pub fn resets_used(&self) -> u32 {
         self.resets_used
     }
 
+    /// Returns remaining time in milliseconds, rounded up.
     pub fn remaining_ms(&self) -> u64 {
-        let delay = u128::from(self.config.delay_ms);
-        let remaining = delay.saturating_sub(self.accumulated_ms);
+        let delay = u128::from(self.config.delay_ms).saturating_mul(UNITS_PER_MILLISECOND);
+        let remaining = delay.saturating_sub(self.accumulated_units);
 
-        remaining as u64
+        remaining.div_ceil(UNITS_PER_MILLISECOND) as u64
     }
 
     pub fn config(&self) -> LockDelayConfig {
@@ -170,6 +183,19 @@ mod tests {
 
         assert_eq!(timer.accumulated_ms(), 350);
         assert_eq!(timer.remaining_ms(), 150);
+    }
+
+    #[test]
+    fn fixed_steps_expire_after_exactly_thirty_frames() {
+        let mut timer = LockDelayTimer::new(default_config());
+
+        for _ in 0..29 {
+            assert!(!timer.advance_fixed_step());
+        }
+
+        assert_eq!(timer.remaining_ms(), 17);
+        assert!(timer.advance_fixed_step());
+        assert_eq!(timer.remaining_ms(), 0);
     }
 
     #[test]

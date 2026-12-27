@@ -8,7 +8,7 @@ The repository is a Cargo workspace using Rust Edition 2024.
 
 The objective of this project is to simultaneously provide an extremely, extremely customizable modding framework for block-and-grid based puzzle games, and an easy-to-setup highly modular Tetris clone for players to download and enjoy as easily as possible.
 
-As such, all decisions made regarding this project should be made under the assumption that this game should be as highly customizable as possible, even for players who have no idea how to program or how to manage file structures.
+As such, all decisions made regarding this project should be made under the assumption that this game should be as highly customizable as possible, even for players who have no idea how to program or how to manage file structures. Comments and documentation are required.
 
 ## Workspace Structure
 
